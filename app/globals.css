@@ -214,6 +214,11 @@ button.link { display: inline; padding: 0; color: var(--brand); font-weight: 600
 .meter { height: 8px; border-radius: 999px; background: var(--line); margin: 10px 0; overflow: hidden; }
 .meter-fill { height: 100%; background: var(--brand); border-radius: 999px; }
 
+.due-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.req { color: var(--danger); }
+.install-banner { margin-bottom: 12px; }
+textarea { width: 100%; }
+
 .row { display: flex; gap: 10px; align-items: center; }
 .row.between { justify-content: space-between; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
