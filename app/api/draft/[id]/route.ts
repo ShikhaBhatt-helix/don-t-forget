@@ -70,6 +70,9 @@ export async function POST(req: Request, ctx: Ctx) {
   if (body.action === "save") {
     if (msg.status === "saved") return NextResponse.json({ ok: true, already: true });
     const inputs = Array.isArray(body.tasks) ? body.tasks.slice(0, 12) : [];
+    if (inputs.some((t) => !t.due_date)) {
+      return NextResponse.json({ error: "Add a due date to save this task." }, { status: 400 });
+    }
     const created = [];
     for (const t of inputs) {
       const row = await createTask(auth.device, t, id);
