@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const supabase = db();
   const deviceId = auth.device.id;
 
-  const [tasksRes, notesRes, pendingRes, remindersRes, pushRes] = await Promise.all([
+  const [tasksRes, pendingRes, remindersRes, pushRes] = await Promise.all([
     supabase
       .from("tasks")
       .select("id, title, notes, due_date, due_time, recurrence, subtasks, date_check, done, done_at, created_at")
@@ -20,13 +20,6 @@ export async function GET(req: Request) {
       .order("due_date", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false })
       .limit(500),
-    supabase
-      .from("messages")
-      .select("id, summary, original_text, transcript, source, created_at")
-      .eq("device_id", deviceId)
-      .eq("status", "note")
-      .order("created_at", { ascending: false })
-      .limit(200),
     supabase
       .from("messages")
       .select("id, summary, created_at")
@@ -38,7 +31,7 @@ export async function GET(req: Request) {
     supabase.from("push_subscriptions").select("endpoint").eq("device_id", deviceId).limit(1),
   ]);
 
-  for (const r of [tasksRes, notesRes, pendingRes, remindersRes, pushRes]) {
+  for (const r of [tasksRes, pendingRes, remindersRes, pushRes]) {
     if (r.error) {
       console.error("tasks GET failed", r.error);
       return NextResponse.json({ error: "Could not load tasks" }, { status: 500 });
@@ -56,7 +49,6 @@ export async function GET(req: Request) {
     free: freeTierStatus(auth.device),
     push_enabled: (pushRes.data ?? []).length > 0,
     tasks: (tasksRes.data ?? []).map((t) => ({ ...t, next_reminder: nextReminder[t.id] ?? null })),
-    notes: notesRes.data ?? [],
     pending: pendingRes.data ?? [],
   });
 }
