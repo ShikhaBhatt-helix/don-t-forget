@@ -16,18 +16,16 @@ type Task = {
   date_check: string | null;
   next_reminder: string | null;
 };
-type Note = { id: string; summary: string | null; original_text: string | null; transcript: string | null; source: string };
 type Overview = {
   today: string;
   tz: string;
   free: { allowed: boolean; used: number; limit: number; days_left: number };
   push_enabled: boolean;
   tasks: Task[];
-  notes: Note[];
   pending: { id: string; summary: string | null }[];
 };
 
-const TABS = ["Today", "Upcoming", "Notes", "Done"] as const;
+const TABS = ["Today", "Upcoming", "Done"] as const;
 type Tab = (typeof TABS)[number];
 
 // Same key as in app/welcome/page.tsx.
@@ -66,7 +64,7 @@ function Home() {
       // First-time visitors with nothing yet see the welcome screen once.
       try {
         const welcomed = localStorage.getItem(WELCOMED_KEY) === "1";
-        if (!welcomed && res.data.tasks.length === 0 && res.data.notes.length === 0) router.replace("/welcome");
+        if (!welcomed && res.data.tasks.length === 0) router.replace("/welcome");
       } catch {
         /* ignore */
       }
@@ -143,129 +141,8 @@ function Home() {
     );
   }
 
-  const nothingYet = data && data.tasks.length === 0 && data.notes.length === 0;
+  const nothingYet = data && data.tasks.length === 0;
 
   return (
     <>
       <div className="home-head">
-        <div>
-          <h1>{"Don't Forget"}</h1>
-          <div className="eyebrow">
-            {data ? `${formatDateLabel(data.today)} · ${groups?.open.length ?? 0} active` : " "}
-          </div>
-        </div>
-        {data && (
-          <Link href="/profile" className="free-chip mono" aria-label="Free messages left">
-            {Math.max(0, data.free.limit - data.free.used)}/{data.free.limit} free
-          </Link>
-        )}
-      </div>
-
-      {urlError && <div className="banner error">{urlError}</div>}
-      {loadError && <div className="banner error">{loadError}</div>}
-
-      {data && data.pending.length > 0 && (
-        <Link href={`/draft/${data.pending[0].id}`} className="banner" style={{ display: "block" }}>
-          <b>A message is waiting for you</b>
-          {data.pending[0].summary || "Tap to review it."}
-        </Link>
-      )}
-
-      <div className="tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
-            {t}
-          </button>
-        ))}
-      </div>
-
-      {!data && !loadError && <p className="muted">Loading…</p>}
-
-      {data && groups && nothingYet && (
-        <div className="empty">
-          <div className="empty-icon">✓</div>
-          <h2>Forward a message to get started</h2>
-          <p>
-            In WhatsApp, press and hold a message, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.
-          </p>
-          <p>On iPhone or desktop, tap <b>Create</b> and paste it instead.</p>
-          <p className="small" style={{ marginTop: 14 }}>No sign-up needed. Your first {data.free.limit} messages are free.</p>
-        </div>
-      )}
-
-      {data && groups && !nothingYet && tab === "Today" && (
-        <>
-          {groups.check.length > 0 && <div className="section-title">Needs date check</div>}
-          {groups.check.map(row)}
-          {groups.overdue.length > 0 && <div className="section-title">Overdue</div>}
-          {groups.overdue.map(row)}
-          {groups.today.length > 0 && <div className="section-title">Today · {formatDateLabel(data.today)}</div>}
-          {groups.today.map(row)}
-          {groups.check.length + groups.overdue.length + groups.today.length === 0 && (
-            <div className="empty"><p>Nothing due today.</p></div>
-          )}
-        </>
-      )}
-
-      {data && groups && !nothingYet && tab === "Upcoming" && (
-        <>
-          {groups.upcoming.length === 0 && groups.noDate.length === 0 && <div className="empty"><p>Nothing coming up.</p></div>}
-          {groups.upcoming.map(([date, list]) => (
-            <div key={date}>
-              <div className="section-title">Scheduled · {formatDateLabel(date)}</div>
-              {list.map(row)}
-            </div>
-          ))}
-          {groups.noDate.length > 0 && <div className="section-title">No date</div>}
-          {groups.noDate.map(row)}
-        </>
-      )}
-
-      {data && tab === "Notes" && (
-        <>
-          {data.notes.length === 0 && <div className="empty"><p>Messages you keep as notes show up here.</p></div>}
-          {data.notes.map((n) => (
-            <div key={n.id} className="card">
-              <b>{n.summary || "Note"}</b>
-              <p className="quote">{n.transcript || n.original_text}</p>
-              <button
-                className="text danger"
-                onClick={async () => {
-                  await api(`/api/messages/${n.id}`, { method: "DELETE" });
-                  load();
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          ))}
-        </>
-      )}
-
-      {data && groups && tab === "Done" && (
-        <>
-          {groups.done.length === 0 && <div className="empty"><p>Completed tasks show up here.</p></div>}
-          {groups.done.map(row)}
-        </>
-      )}
-
-      {data && !nothingYet && !data.push_enabled && (
-        <p className="muted small" style={{ textAlign: "center", marginTop: 20 }}>
-          🔕 Reminders are off.{" "}
-          <button className="text link" onClick={turnOnReminders} disabled={pushBusy}>
-            {pushBusy ? "Turning on…" : "Turn on"}
-          </button>
-        </p>
-      )}
-      {pushMsg && <p className="small" style={{ color: "var(--danger)", textAlign: "center" }}>{pushMsg}</p>}
-    </>
-  );
-}
-
-export default function Page() {
-  return (
-    <Suspense fallback={<p className="muted">Loading…</p>}>
-      <Home />
-    </Suspense>
-  );
-}
