@@ -1,0 +1,158 @@
+import { describeNow, todayInTz } from "./time.ts";
+import { normalizeParsed, type ParsedMessage } from "./normalize.ts";
+
+const MAX_AUDIO_BYTES = 4 * 1024 * 1024; // Vercel serverless request bodies are limited to about 4.5 MB.
+
+export class UserFacingError extends Error {}
+
+const SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    language: { type: "STRING", description: "english, hindi or hinglish" },
+    transcript: { type: "STRING", description: "Exact words spoken. Empty string for text messages." },
+    summary: { type: "STRING", description: "One or two short lines." },
+    tasks: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          title: { type: "STRING" },
+          due_date: { type: "STRING", nullable: true, description: "YYYY-MM-DD" },
+          due_time: { type: "STRING", nullable: true, description: "HH:MM, 24 hour" },
+          stated_weekday: { type: "STRING", nullable: true, description: "English weekday name if the message names one" },
+          recurrence: { type: "STRING", nullable: true },
+          notes: { type: "STRING", nullable: true },
+          items: {
+            type: "ARRAY",
+            items: { type: "STRING" },
+            description: "Separate small things to buy or do for this task, e.g. [\"aata\", \"dal\"]. Empty when there is no list.",
+          },
+        },
+        required: ["title"],
+      },
+    },
+  },
+  required: ["language", "transcript", "summary", "tasks"],
+};
+
+function buildPrompt(now: string, hasAudio: boolean): string {
+  return `You turn forwarded WhatsApp messages into tasks for a busy household manager in India.
+The message is in English, Hindi (Devanagari) or Hinglish (Hindi in Roman letters, mixed with English).
+${hasAudio ? "The message is a voice note. First transcribe it exactly as spoken, keeping the original language and script; Hinglish stays in Roman letters." : "The message is text. Leave transcript as an empty string."}
+
+Current date and time: ${now}. Use it to resolve every relative date.
+
+Rules:
+- summary: one or two short lines, in the language of the message (Hinglish stays in Roman letters).
+- Create one task for each separate action. If several small items share one deadline (for example groceries "aata, dal"), make ONE task with a short title (for example "Buy aata and dal") and put each item in items as a separate entry ("aata", "dal"). Use items only for real lists of things to buy or do; otherwise leave it empty.
+- Notices with a date or time (society water cut, meeting, maid on leave, bill due) become one task describing the event, with its date and start time.
+- Chit-chat, greetings, forwards with nothing to do or remember: return an empty tasks array.
+- title: short, imperative, in the message's language. Keep names, amounts and quantities unchanged.
+- due_date as YYYY-MM-DD. Words: aaj/today = today; kal = tomorrow when talking about the future (yesterday only if clearly past); parso = day after tomorrow; agle hafte/next week = same weekday next week; is mahine/this month with no day = last day of this month; weekday names = the next occurrence. If a date has no year, use the next future occurrence.
+- due_time as HH:MM in 24 hour time when a time is stated (for a range such as 10 am to 2 pm use the start). Words: subah = 09:00, dopahar = 14:00, shaam = 18:00, raat = 21:00 only if no clearer time is given and the message implies a time of day.
+- stated_weekday: if the message names a weekday AND also gives a numeric date, put the weekday name in English here; never fix a mismatch yourself.
+- recurrence: only when stated (every month, har mahine, every Sunday), else null.
+- If nothing says when, due_date is null. Do not invent dates.
+Return JSON only.`;
+}
+
+export function audioMimeType(name: string, declared: string): string | null {
+  const ext = name.toLowerCase().split(".").pop() ?? "";
+  const byExt: Record<string, string> = {
+    opus: "audio/ogg",
+    ogg: "audio/ogg",
+    oga: "audio/ogg",
+    m4a: "audio/mp4",
+    mp4: "audio/mp4",
+    mp3: "audio/mpeg",
+    aac: "audio/aac",
+    wav: "audio/wav",
+    flac: "audio/flac",
+  };
+  if (byExt[ext]) return byExt[ext];
+  const d = declared.toLowerCase().split(";")[0].trim();
+  if (d.startsWith("audio/") && d !== "audio/amr") {
+    if (d === "audio/x-m4a") return "audio/mp4";
+    if (d === "audio/mpeg3" || d === "audio/x-mpeg-3") return "audio/mpeg";
+    return d;
+  }
+  if (d === "application/ogg") return "audio/ogg";
+  return null;
+}
+
+export async function processMessage(input: {
+  text?: string;
+  audio?: { bytes: ArrayBuffer; mimeType: string };
+  tz: string;
+  now?: Date;
+}): Promise<ParsedMessage> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const now = input.now ?? new Date();
+
+  const parts: Record<string, unknown>[] = [{ text: buildPrompt(describeNow(input.tz, now), !!input.audio) }];
+  if (input.text) parts.push({ text: `Message:\n${input.text.slice(0, 6000)}` });
+  if (input.audio) {
+    if (input.audio.bytes.byteLength > MAX_AUDIO_BYTES) {
+      throw new UserFacingError("That voice note is too large (limit about 4 MB, roughly 4 minutes). Try a shorter one.");
+    }
+    parts.push({
+      inlineData: {
+        mimeType: input.audio.mimeType,
+        data: Buffer.from(input.audio.bytes).toString("base64"),
+      },
+    });
+  }
+
+  // Newer models manage thinking themselves; only send a budget if one is set explicitly.
+  const budgetEnv = process.env.GEMINI_THINKING_BUDGET?.trim();
+  const thinkingConfig = budgetEnv ? { thinkingBudget: Number(budgetEnv) } : undefined;
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: "application/json",
+          responseSchema: SCHEMA,
+          ...(thinkingConfig ? { thinkingConfig } : {}),
+        },
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    console.error("Gemini error", res.status, body.slice(0, 500));
+    let detail = "";
+    try {
+      detail = (JSON.parse(body) as { error?: { message?: string } }).error?.message ?? "";
+    } catch {
+      detail = body;
+    }
+    if (res.status === 429 || res.status === 503) {
+      throw new UserFacingError("The AI service is busy. Please try again in a minute.");
+    }
+    throw new UserFacingError(`The AI service returned an error (${res.status}): ${detail.slice(0, 200)}`);
+  }
+
+  const json = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    console.error("Gemini returned non-JSON", text.slice(0, 300));
+    throw new UserFacingError("Could not read the AI response. Please try again.");
+  }
+
+  const parsed = normalizeParsed(raw, todayInTz(input.tz, now));
+  if (!input.audio && !parsed.transcript) parsed.transcript = "";
+  return parsed;
+}
