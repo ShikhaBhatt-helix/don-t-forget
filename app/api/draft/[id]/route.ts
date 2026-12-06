@@ -62,11 +62,6 @@ export async function POST(req: Request, ctx: Ctx) {
     return NextResponse.json({ ok: true });
   }
 
-  if (body.action === "note") {
-    await supabase.from("messages").update({ status: "note" }).eq("id", id);
-    return NextResponse.json({ ok: true });
-  }
-
   if (body.action === "save") {
     if (msg.status === "saved") return NextResponse.json({ ok: true, already: true });
     const inputs = Array.isArray(body.tasks) ? body.tasks.slice(0, 12) : [];
