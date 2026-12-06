@@ -44,7 +44,6 @@ export async function GET(req: Request, ctx: Ctx) {
 /**
  * Body:
  *  { action: "save", tasks: [{ title, due_date, due_time, reminders: {evening_before, morning, hour_before} }] }
- *  { action: "note" }      keep the message as a note
  *  { action: "discard" }   delete the message
  */
 export async function POST(req: Request, ctx: Ctx) {
