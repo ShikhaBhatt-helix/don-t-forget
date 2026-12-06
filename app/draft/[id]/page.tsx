@@ -267,7 +267,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
         {source && <p className="quote" style={{ margin: "8px 0 0" }}>{`“${source}”`}</p>}
         {draft.message.summary && <p style={{ margin: "8px 0 0", fontWeight: 600 }}>{draft.message.summary}</p>}
       </div>
-
+      
       {(isTask || askReminder) &&
         tasks.map((t, i) => {
           const choice = t.check;
@@ -303,4 +303,195 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
                 <div className="due-row">
                   <div>
                     <div className="eyebrow">
-                      Due date{!t.due_date &&
+                      Due date{!t.due_date && <span className="req"> · required</span>}
+                    </div>
+                    {t.due_date ? (
+                      <>
+                        <div className="due-big">{formatDateLabel(t.due_date)}</div>
+                        <div className="due-sub">{relativeDayLabel(t.due_date, today)}</div>
+                      </>
+                    ) : (
+                      <div className="due-big muted-big">Not set</div>
+                    )}
+                  </div>
+                  {t.due_date && (
+                    <button type="button" className="chip" onClick={() => setEditingDue(editingDue === i ? null : i)}>
+                      {editingDue === i ? "Done" : "Edit"}
+                    </button>
+                  )}
+                </div>
+                {(!t.due_date || editingDue === i) && (
+                  <input
+                    type="date"
+                    style={{ marginTop: 10 }}
+                    min={today}
+                    value={t.due_date ?? ""}
+                    onChange={(e) => update(i, { due_date: e.target.value || null })}
+                  />
+                )}
+
+                <div className="due-row" style={{ marginTop: 14 }}>
+                  <div>
+                    <div className="eyebrow">Time (optional)</div>
+                    <div className="due-sub">{t.due_time ? fmtTime(t.due_time) : "Not set"}</div>
+                  </div>
+                  <button type="button" className="chip" onClick={() => setEditingTime(editingTime === i ? null : i)}>
+                    {editingTime === i ? "Done" : t.due_time ? "Edit" : "Set time"}
+                  </button>
+                </div>
+                {editingTime === i && (
+                  <div className="row" style={{ marginTop: 10 }}>
+                    <input type="time" value={t.due_time ?? ""} onChange={(e) => update(i, { due_time: e.target.value || null })} />
+                    {t.due_time && (
+                      <button type="button" className="text" onClick={() => update(i, { due_time: null })}>Clear</button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="eyebrow" style={{ marginBottom: 8 }}>Remind me (optional)</div>
+                <div className="rems">
+                  {eveningDate ? (
+                    <RemRow
+                      on={t.evening && !passed(eveningDate, eveningTime)}
+                      disabled={passed(eveningDate, eveningTime)}
+                      title="A day before"
+                      sub={`${formatDateLabel(eveningDate)}, ${fmtTime(eveningTime)}${passed(eveningDate, eveningTime) ? " · already passed" : ""}`}
+                      onToggle={() => update(i, { evening: !t.evening })}
+                    />
+                  ) : (
+                    <RemRow on={false} disabled title="A day before" sub={`${fmtTime(eveningTime)} · needs a due date`} onToggle={() => {}} />
+                  )}
+                  {t.due_date ? (
+                    <RemRow
+                      on={t.morning && !passed(t.due_date, morningTime)}
+                      disabled={passed(t.due_date, morningTime)}
+                      title="Same day"
+                      sub={`${formatDateLabel(t.due_date)}, ${fmtTime(morningTime)}${passed(t.due_date, morningTime) ? " · already passed" : ""}`}
+                      onToggle={() => update(i, { morning: !t.morning })}
+                    />
+                  ) : (
+                    <RemRow on={false} disabled title="Same day" sub={`${fmtTime(morningTime)} · needs a due date`} onToggle={() => {}} />
+                  )}
+                  {t.due_date && t.due_time && hourBefore && (
+                    <RemRow
+                      on={t.hour && hourBefore.getTime() > Date.now()}
+                      disabled={hourBefore.getTime() <= Date.now()}
+                      title="1 hour before"
+                      sub={`${formatDateLabel(t.due_date)}, ${fmtTime(hourLabel)}`}
+                      onToggle={() => update(i, { hour: !t.hour })}
+                    />
+                  )}
+                  {t.custom.map((c, ci) => (
+                    <RemRow
+                      key={`${c.date}-${c.time}`}
+                      on
+                      title="Custom reminder"
+                      sub={`${formatDateLabel(c.date)}, ${fmtTime(c.time)}`}
+                      onToggle={() => update(i, { custom: t.custom.filter((_, idx) => idx !== ci) })}
+                      removable
+                    />
+                  ))}
+                </div>
+
+                {customOpen === i ? (
+                  <div className="row" style={{ marginTop: 10 }}>
+                    <input type="datetime-local" value={customValue} onChange={(e) => setCustomValue(e.target.value)} />
+                    <button className="primary" disabled={!customValue} onClick={() => addCustom(i)}>Add</button>
+                  </div>
+                ) : (
+                  <button className="text add-custom" onClick={() => { setCustomOpen(i); setCustomValue(""); }}>
+                    + Add a custom date and time
+                  </button>
+                )}
+              </div>
+
+              {tasks.length > 1 && (
+                <button className="text danger" onClick={() => setTasks((l) => l.filter((_, idx) => idx !== i))}>Remove this task</button>
+              )}
+            </div>
+          );
+        })}
+
+      {error && <div className="banner error">{error}</div>}
+
+      {(isTask || askReminder) && missingDate && (
+        <p className="muted small" style={{ textAlign: "center" }}>Add a due date to save. Reminders are optional.</p>
+      )}
+
+      {(isTask || askReminder) && (
+        <div className="bottombar">
+          <div className="inner">
+            <button
+              className="primary"
+              style={{ flex: 1 }}
+              disabled={busy || missingDate || tasks.every((t) => !t.title.trim())}
+              onClick={onSave}
+            >
+              {busy ? "Saving…" : tasks.length === 1 ? "Save as task" : `Save ${tasks.length} tasks`}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showPushAsk && (
+        <div className="sheet-backdrop" onClick={() => !pushBusy && setShowPushAsk(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-icon">🔔</div>
+            <h2 style={{ fontSize: "1.25rem" }}>Get reminded on time</h2>
+            <p className="muted">
+              Allow notifications so {"Don't Forget"} can nudge you before this task is due, even when the app is closed.
+            </p>
+            {pushFail && <p className="small" style={{ color: "var(--danger)" }}>{pushFail}</p>}
+            <div className="stack" style={{ marginTop: 14 }}>
+              {pushFail ? (
+                <button className="primary block" disabled={busy} onClick={save}>Save task anyway</button>
+              ) : (
+                <button className="primary block" disabled={pushBusy || busy} onClick={allowReminders}>
+                  {pushBusy ? "Turning on…" : "Turn on reminders"}
+                </button>
+              )}
+              {!pushFail && (
+                <button className="text block" disabled={pushBusy || busy} onClick={skipReminders}>Not now</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {feedback && (
+        <FeedbackSheet
+          kind={feedback}
+          excerpt={source}
+          onDone={() => router.push("/")}
+        />
+      )}
+    </>
+  );
+}
+
+function RemRow(props: {
+  on: boolean;
+  title: string;
+  sub: string;
+  onToggle: () => void;
+  disabled?: boolean;
+  removable?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={`rem ${props.on ? "on" : ""} ${props.disabled ? "off" : ""}`}
+      disabled={props.disabled}
+      onClick={props.onToggle}
+      aria-pressed={props.on}
+    >
+      <span className="rem-check">{props.removable ? "✕" : props.on ? "✓" : ""}</span>
+      <span className="rem-text">
+        <span className="rem-title">{props.title}</span>
+        <span className="rem-sub">{props.sub}</span>
+      </span>
+    </button>
+  );
+}
