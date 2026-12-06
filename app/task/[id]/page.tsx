@@ -5,8 +5,8 @@ import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, fmtInstant, sendJson } from "@/lib/client";
 import { zonedToUtc } from "@/lib/time";
+import FeedbackSheet from "@/components/FeedbackSheet";
 
-type Sub = { text: string; done: boolean };
 type Detail = {
   task: {
     id: string;
@@ -15,7 +15,6 @@ type Detail = {
     due_time: string | null;
     notes: string | null;
     done: boolean;
-    subtasks: Sub[] | null;
     date_check: string | null;
   };
   reminders: { id: string; at: string; sent: boolean }[];
@@ -36,8 +35,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
-  const [subs, setSubs] = useState<Sub[]>([]);
-  const [newSub, setNewSub] = useState("");
+  const [feedback, setFeedback] = useState(false);
   const [newReminder, setNewReminder] = useState("");
   const [addingReminder, setAddingReminder] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +51,6 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
     setTitle(res.data.task.title);
     setDate(res.data.task.due_date ?? "");
     setTime(res.data.task.due_time ?? "");
-    setSubs(res.data.task.subtasks ?? []);
   }, [id]);
 
   useEffect(() => {
@@ -61,11 +58,12 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   }, [load]);
 
   async function save() {
+    if (!date) return setError("Add a due date to save.");
     setBusy(true);
     setError(null);
     const res = await api<{ error?: string }>(
       `/api/tasks/${id}`,
-      sendJson("PATCH", { title, due_date: date || null, due_time: time || null, subtasks: subs })
+      sendJson("PATCH", { title, due_date: date, due_time: time || null })
     );
     setBusy(false);
     if (!res.ok) return setError(res.data?.error ?? "Could not save.");
@@ -81,7 +79,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   async function discard() {
     if (!confirm("Discard this task?")) return;
     await api(`/api/tasks/${id}`, { method: "DELETE" });
-    router.push("/");
+    setFeedback(true);
   }
 
   async function addReminder() {
@@ -99,13 +97,6 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   async function removeReminder(rid: string) {
     await api(`/api/tasks/${id}/reminders`, sendJson("DELETE", { reminder_id: rid }));
     load();
-  }
-
-  function addSub() {
-    const v = newSub.trim();
-    if (!v || subs.length >= 15) return;
-    setSubs([...subs, { text: v.slice(0, 80), done: false }]);
-    setNewSub("");
   }
 
   if (error && !d) {
@@ -138,51 +129,16 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
           <span>Task title</span>
           <input type="text" className="title-input" value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
-
-        <div>
-          <div className="eyebrow" style={{ marginBottom: 8 }}>Sub-items</div>
-          <div className="subs">
-            {subs.map((s, i) => (
-              <div key={i} className={`sub ${s.done ? "done" : ""}`}>
-                <button
-                  type="button"
-                  className={`check ${s.done ? "on" : ""}`}
-                  aria-label={s.done ? "Mark not done" : "Mark done"}
-                  onClick={() => setSubs(subs.map((x, j) => (j === i ? { ...x, done: !x.done } : x)))}
-                >
-                  {s.done ? "✓" : ""}
-                </button>
-                <input type="text" value={s.text} onChange={(e) => setSubs(subs.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
-                <button type="button" className="text" aria-label="Remove item" onClick={() => setSubs(subs.filter((_, j) => j !== i))}>✕</button>
-              </div>
-            ))}
-          </div>
-          <div className="row" style={{ marginTop: subs.length ? 8 : 0 }}>
-            <input
-              type="text"
-              value={newSub}
-              placeholder="+ Add a sub-item"
-              onChange={(e) => setNewSub(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addSub();
-                }
-              }}
-            />
-            {newSub.trim() && <button type="button" onClick={addSub}>Add</button>}
-          </div>
-        </div>
       </div>
 
       <div className="card stack">
         <div className="grid2">
           <label className="field">
-            <span>Due date</span>
+            <span>Due date (required)</span>
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label className="field">
-            <span>Due time</span>
+            <span>Time (optional)</span>
             <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
           </label>
         </div>
@@ -229,12 +185,14 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
 
       <div className="bottombar">
         <div className="inner">
-          <button className="primary" style={{ flex: 2 }} disabled={busy || !title.trim()} onClick={save}>
+          <button className="primary" style={{ flex: 2 }} disabled={busy || !title.trim() || !date} onClick={save}>
             {busy ? "Saving…" : "Save changes"}
           </button>
           <button className="text danger" onClick={discard}>Discard</button>
         </div>
       </div>
+
+      {feedback && <FeedbackSheet kind="discarded_task" excerpt={source || title} onDone={() => router.push("/")} />}
     </>
   );
 }
