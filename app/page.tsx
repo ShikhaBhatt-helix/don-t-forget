@@ -146,3 +146,103 @@ function Home() {
   return (
     <>
       <div className="home-head">
+        <div>
+          <h1>{"Don't Forget"}</h1>
+          <div className="eyebrow">
+            {data ? `${formatDateLabel(data.today)} · ${groups?.open.length ?? 0} active` : " "}
+          </div>
+        </div>
+        {data && (
+          <Link href="/profile" className="free-chip mono" aria-label="Free messages left">
+            {Math.max(0, data.free.limit - data.free.used)}/{data.free.limit} free
+          </Link>
+        )}
+      </div>
+
+      {urlError && <div className="banner error">{urlError}</div>}
+      {loadError && <div className="banner error">{loadError}</div>}
+
+      {data && data.pending.length > 0 && (
+        <Link href={`/draft/${data.pending[0].id}`} className="banner" style={{ display: "block" }}>
+          <b>A message is waiting for you</b>
+          {data.pending[0].summary || "Tap to review it."}
+        </Link>
+      )}
+
+      <div className="tabs" role="tablist">
+        {TABS.map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {!data && !loadError && <p className="muted">Loading…</p>}
+
+      {data && groups && nothingYet && (
+        <div className="empty">
+          <div className="empty-icon">✓</div>
+          <h2>Forward a message to get started</h2>
+          <p>
+            In WhatsApp, press and hold a message, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.
+          </p>
+          <p>On iPhone or desktop, tap <b>Create</b> and paste it instead.</p>
+          <p className="small" style={{ marginTop: 14 }}>No sign-up needed. Your first {data.free.limit} messages are free.</p>
+        </div>
+      )}
+
+      {data && groups && !nothingYet && tab === "Today" && (
+        <>
+          {groups.check.length > 0 && <div className="section-title">Needs date check</div>}
+          {groups.check.map(row)}
+          {groups.overdue.length > 0 && <div className="section-title">Overdue</div>}
+          {groups.overdue.map(row)}
+          {groups.today.length > 0 && <div className="section-title">Today · {formatDateLabel(data.today)}</div>}
+          {groups.today.map(row)}
+          {groups.check.length + groups.overdue.length + groups.today.length === 0 && (
+            <div className="empty"><p>Nothing due today.</p></div>
+          )}
+        </>
+      )}
+
+      {data && groups && !nothingYet && tab === "Upcoming" && (
+        <>
+          {groups.upcoming.length === 0 && groups.noDate.length === 0 && <div className="empty"><p>Nothing coming up.</p></div>}
+          {groups.upcoming.map(([date, list]) => (
+            <div key={date}>
+              <div className="section-title">Scheduled · {formatDateLabel(date)}</div>
+              {list.map(row)}
+            </div>
+          ))}
+          {groups.noDate.length > 0 && <div className="section-title">No date</div>}
+          {groups.noDate.map(row)}
+        </>
+      )}
+
+      {data && groups && tab === "Done" && (
+        <>
+          {groups.done.length === 0 && <div className="empty"><p>Completed tasks show up here.</p></div>}
+          {groups.done.map(row)}
+        </>
+      )}
+
+      {data && !nothingYet && !data.push_enabled && (
+        <p className="muted small" style={{ textAlign: "center", marginTop: 20 }}>
+          🔕 Reminders are off.{" "}
+          <button className="text link" onClick={turnOnReminders} disabled={pushBusy}>
+            {pushBusy ? "Turning on…" : "Turn on"}
+          </button>
+        </p>
+      )}
+      {pushMsg && <p className="small" style={{ color: "var(--danger)", textAlign: "center" }}>{pushMsg}</p>}
+    </>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense fallback={<p className="muted">Loading…</p>}>
+      <Home />
+    </Suspense>
+  );
+}
