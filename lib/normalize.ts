@@ -60,8 +60,8 @@ export function cleanItems(v: unknown): string[] {
  */
 export function normalizeParsed(raw: unknown, today: string): ParsedMessage {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const rawTasks = Array.isArray(r.tasks) ? r.tasks : [];
-
+  // The model decides first whether this is a task at all; information-only messages carry no tasks.
+  const rawTasks = r.is_task === false ? [] : Array.isArray(r.tasks) ? r.tasks : [];
   const tasks: ParsedTask[] = [];
   for (const t of rawTasks.slice(0, 12)) {
     if (!t || typeof t !== "object") continue;
