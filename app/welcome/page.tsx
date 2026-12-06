@@ -46,7 +46,7 @@ export default function WelcomePage() {
             <span className="dot" aria-hidden="true">🔔</span>
             <span>
               <b>Remind on your schedule</b>
-              <span className="muted">Choose when to be nudged, or keep non-tasks as notes.</span>
+              <span className="muted">Choose when to be nudged, before the due date or on the day.</span>
             </span>
           </div>
         </div>
