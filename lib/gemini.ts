@@ -10,7 +10,12 @@ const SCHEMA = {
   properties: {
     language: { type: "STRING", description: "english, hindi or hinglish" },
     transcript: { type: "STRING", description: "Exact words spoken. Empty string for text messages." },
-    summary: { type: "STRING", description: "One or two short lines." },
+        summary: { type: "STRING", description: "One or two short lines." },
+    is_task: {
+      type: "BOOLEAN",
+      description: "true only if the person must DO something or be somewhere (an action). false for information only.",
+    },
+    tasks: {
     tasks: {
       type: "ARRAY",
       items: {
@@ -32,7 +37,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ["language", "transcript", "summary", "tasks"],
+    required: ["language", "transcript", "summary", "is_task", "tasks"],
 };
 
 function buildPrompt(now: string, hasAudio: boolean): string {
@@ -45,8 +50,10 @@ Current date and time: ${now}. Use it to resolve every relative date.
 Rules:
 - summary: one or two short lines, in the language of the message (Hinglish stays in Roman letters).
 - Create one task for each separate action. If several small items share one deadline (for example groceries "aata, dal"), make ONE task with a short title (for example "Buy aata and dal") and put each item in items as a separate entry ("aata", "dal"). Use items only for real lists of things to buy or do; otherwise leave it empty.
-- Notices with a date or time (society water cut, meeting, maid on leave, bill due) become one task describing the event, with its date and start time.
-- Chit-chat, greetings, forwards with nothing to do or remember: return an empty tasks array.
+- First decide is_task. A TASK means the reader must DO something, or be somewhere, or pay/send/buy/call/submit something, usually by a time. Examples of tasks: "pay electricity bill by 15th", "buy milk", "call the plumber tomorrow", "meeting at 4 pm", "submit form by Friday".
+- is_task = false for INFORMATION ONLY: news, announcements, FYIs, status updates ("water supply is back"), greetings, good-morning forwards, jokes, motivational quotes, promotions, OTPs, photos or links shared without a request, and chit-chat. A date in the text does NOT make it a task by itself; there must be something the reader has to do. When unsure, choose false.
+- When is_task is false, return an empty tasks array, and make summary a short plain description of what the message says.
+- Notices become a task only when they need action or attendance (for example "water cut 10 am to 2 pm, store water" or "society meeting Sunday 6 pm").
 - title: short, imperative, in the message's language. Keep names, amounts and quantities unchanged.
 - due_date as YYYY-MM-DD. Words: aaj/today = today; kal = tomorrow when talking about the future (yesterday only if clearly past); parso = day after tomorrow; agle hafte/next week = same weekday next week; is mahine/this month with no day = last day of this month; weekday names = the next occurrence. If a date has no year, use the next future occurrence.
 - due_time as HH:MM in 24 hour time when a time is stated (for a range such as 10 am to 2 pm use the start). Words: subah = 09:00, dopahar = 14:00, shaam = 18:00, raat = 21:00 only if no clearer time is given and the message implies a time of day.
