@@ -17,7 +17,7 @@ const COPY: Record<FeedbackKind, { icon: string; title: string; ask: string; tag
     icon: "🗑️",
     title: "No problem, it's gone.",
     ask: "Help us get better. What was off?",
-    tags: ["Not a task", "Wrong title", "Wrong date", "Changed my mind", "Other"],
+    tags: ["Wrong title", "Wrong date", "Changed my mind", "Other"],
     placeholder: "Tell us more (optional)",
   },
   discarded_info: {
