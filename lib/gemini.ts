@@ -10,12 +10,11 @@ const SCHEMA = {
   properties: {
     language: { type: "STRING", description: "english, hindi or hinglish" },
     transcript: { type: "STRING", description: "Exact words spoken. Empty string for text messages." },
-        summary: { type: "STRING", description: "One or two short lines." },
+    summary: { type: "STRING", description: "One or two short lines." },
     is_task: {
       type: "BOOLEAN",
       description: "true only if the person must DO something or be somewhere (an action). false for information only.",
     },
-    tasks: {
     tasks: {
       type: "ARRAY",
       items: {
@@ -37,7 +36,7 @@ const SCHEMA = {
       },
     },
   },
-    required: ["language", "transcript", "summary", "is_task", "tasks"],
+  required: ["language", "transcript", "summary", "is_task", "tasks"],
 };
 
 function buildPrompt(now: string, hasAudio: boolean): string {
