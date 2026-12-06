@@ -114,22 +114,35 @@ export async function processMessage(input: {
   // Newer models manage thinking themselves; only send a budget if one is set explicitly.
   const budgetEnv = process.env.GEMINI_THINKING_BUDGET?.trim();
   const thinkingConfig = budgetEnv ? { thinkingBudget: Number(budgetEnv) } : undefined;
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: "application/json",
-          responseSchema: SCHEMA,
-          ...(thinkingConfig ? { thinkingConfig } : {}),
-        },
-      }),
-    }
-  );
+  const payload = JSON.stringify({
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: "application/json",
+      responseSchema: SCHEMA,
+      ...(thinkingConfig ? { thinkingConfig } : {}),
+    },
+  });
+
+  // Try the main model twice, then a fallback model, when Gemini is busy (429/500/503).
+  const fallback = process.env.GEMINI_FALLBACK_MODEL?.trim() || "";
+  const attempts = [model, model, ...(fallback && fallback !== model ? [fallback] : [])];
+  let res: Response | null = null;
+  for (let i = 0; i < attempts.length; i++) {
+    res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${attempts[i]}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: payload,
+      }
+    );
+    const busy = res.status === 429 || res.status === 500 || res.status === 503;
+    if (!busy) break;
+    console.error("Gemini busy", attempts[i], res.status);
+    if (i < attempts.length - 1) await new Promise((r) => setTimeout(r, 800));
+  }
+  if (!res) throw new UserFacingError("The AI service is unavailable. Please try again.");
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
