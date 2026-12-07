@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, enablePush, fmtInstant, fmtTime, isOverdue, registerServiceWorker, sendJson } from "@/lib/client";
 import { formatDateLabel } from "@/lib/time";
+import InstallButton from "@/components/InstallButton";
 
 type Task = {
   id: string;
@@ -54,6 +55,7 @@ function Home() {
   const [tab, setTab] = useState<Tab>(() => TABS.find((x) => x.toLowerCase() === params.get("tab")) ?? "Today");
   const [pushMsg, setPushMsg] = useState<string | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const [ready, setReady] = useState(false);
   const urlError = params.get("error");
 
   const load = useCallback(async () => {
@@ -61,25 +63,30 @@ function Home() {
     if (res.ok) {
       setData(res.data);
       setLoadError(null);
-      // First-time visitors with nothing yet see the welcome screen once.
-      try {
-        const welcomed = localStorage.getItem(WELCOMED_KEY) === "1";
-        if (!welcomed && res.data.tasks.length === 0) router.replace("/welcome");
-      } catch {
-        /* ignore */
-      }
     } else {
       setLoadError(res.data?.error ?? "Could not load your tasks.");
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
+    // Decide before anything is shown: first-time visitors go straight to the landing page.
+    let welcomed = false;
+    try {
+      welcomed = localStorage.getItem(WELCOMED_KEY) === "1";
+    } catch {
+      /* ignore */
+    }
+    if (!welcomed) {
+      router.replace("/welcome");
+      return;
+    }
+    setReady(true);
     registerServiceWorker();
     load();
     // Remember the phone's time zone so dates and reminders use local time.
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     api("/api/settings", sendJson("PATCH", { tz }));
-  }, [load]);
+  }, [load, router]);
 
   async function toggleDone(t: Task) {
     setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x)) } : d));
@@ -140,8 +147,11 @@ function Home() {
       </div>
     );
   }
-
+  
   const nothingYet = data && data.tasks.length === 0;
+
+  // Show nothing until we know whether to send this visitor to the landing page.
+  if (!ready) return null;
 
   return (
     <>
@@ -152,11 +162,14 @@ function Home() {
             {data ? `${formatDateLabel(data.today)} · ${groups?.open.length ?? 0} active` : " "}
           </div>
         </div>
-        {data && (
-          <Link href="/profile" className="free-chip mono" aria-label="Free messages left">
-            {Math.max(0, data.free.limit - data.free.used)}/{data.free.limit} free
-          </Link>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <InstallButton />
+          {data && (
+            <Link href="/profile" className="free-chip mono" aria-label="Free messages left">
+              {Math.max(0, data.free.limit - data.free.used)}/{data.free.limit} free
+            </Link>
+          )}
+        </div>
       </div>
 
       {urlError && <div className="banner error">{urlError}</div>}
@@ -241,7 +254,7 @@ function Home() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p className="muted">Loading…</p>}>
+    <Suspense fallback={null}>
       <Home />
     </Suspense>
   );
