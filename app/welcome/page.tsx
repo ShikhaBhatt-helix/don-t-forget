@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import InstallButton from "@/components/InstallButton";
 
 // Page files may only export the page itself, so the key is a plain constant (also used in app/page.tsx).
 const WELCOMED_KEY = "df_welcomed";
@@ -56,6 +57,9 @@ export default function WelcomePage() {
         <button className="primary block" style={{ padding: "14px 18px", fontSize: "1.05rem" }} onClick={start}>
           Try now
         </button>
+                <div style={{ marginTop: 10 }}>
+          <InstallButton className="block" />
+        </div>
         <p className="muted small" style={{ marginTop: 12 }}>10 free messages. No sign-up needed.</p>
       </div>
     </div>
