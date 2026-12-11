@@ -27,7 +27,7 @@ type Overview = {
   pending: { id: string; summary: string | null }[];
 };
 
-const TABS = ["Today", "Upcoming", "Done"] as const;
+const TABS = ["Pending", "Done"] as const;
 type Tab = (typeof TABS)[number];
 
 // Same key as in app/welcome/page.tsx.
@@ -53,7 +53,7 @@ function Home() {
   const params = useSearchParams();
   const [data, setData] = useState<Overview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(() => TABS.find((x) => x.toLowerCase() === params.get("tab")) ?? "Today");
+  const [tab, setTab] = useState<Tab>(() => TABS.find((x) => x.toLowerCase() === params.get("tab")) ?? "Pending");
   const [pushMsg, setPushMsg] = useState<string | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -168,7 +168,7 @@ function Home() {
     );
   }
 
-  const nothingYet = data && data.tasks.length === 0;
+  const nothingYet = data && data.tasks.length === 0 && data.pending.length === 0;
 
   // Show nothing until we know whether to send this visitor to the landing page.
   if (!ready) return null;
@@ -195,13 +195,6 @@ function Home() {
       {urlError && <div className="banner error">{urlError}</div>}
       {loadError && <div className="banner error">{loadError}</div>}
 
-      {data && data.pending.length > 0 && (
-        <Link href={`/draft/${data.pending[0].id}`} className="banner" style={{ display: "block" }}>
-          <b>A message is waiting for you</b>
-          {data.pending[0].summary || "Tap to review it."}
-        </Link>
-      )}
-
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
@@ -217,12 +210,12 @@ function Home() {
           <div className="empty-icon">✓</div>
           <h2>Add your first task</h2>
           <p>Tap <b>Create</b> to type or paste a message, or record a voice note.</p>
-          <p>On Android you can also share a text or voice note from WhatsApp: press and hold it, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.</p>
+          <p>On Android you can also share a voice note from WhatsApp: press and hold it, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.</p>
           <p className="small" style={{ marginTop: 14 }}>No sign-up needed.</p>
         </div>
       )}
 
-      {data && groups && !nothingYet && tab === "Today" && (
+      {data && groups && !nothingYet && tab === "Pending" && (
         <>
           {groups.check.length > 0 && <div className="section-title">Needs date check</div>}
           {groups.check.map(row)}
@@ -230,27 +223,28 @@ function Home() {
           {groups.overdue.map(row)}
           {groups.today.length > 0 && <div className="section-title">Today · {formatDateLabel(data.today)}</div>}
           {groups.today.map(row)}
-          {groups.check.length + groups.overdue.length + groups.today.length === 0 && (
-            <div className="empty"><p>Nothing due today.</p></div>
-          )}
-        </>
-      )}
-
-      {data && groups && !nothingYet && tab === "Upcoming" && (
-        <>
-          {groups.upcoming.length === 0 && groups.noDate.length === 0 && <div className="empty"><p>Nothing coming up.</p></div>}
+          {groups.upcoming.length > 0 && <div className="section-title">Upcoming</div>}
           {groups.upcoming.map(([date, list]) => (
             <div key={date}>
-              <div className="section-title">Scheduled · {formatDateLabel(date)}</div>
+              <div className="date-label">{formatDateLabel(date)}</div>
               {list.map(row)}
             </div>
           ))}
           {groups.noDate.length > 0 && <div className="section-title">No date</div>}
           {groups.noDate.map(row)}
+          {groups.open.length === 0 && data.pending.length === 0 && <div className="empty"><p>Nothing pending. Nice work.</p></div>}
+
+          {data.pending.length > 0 && <div className="section-title">Waiting for your review</div>}
+          {data.pending.map((p) => (
+            <Link key={p.id} href={`/draft/${p.id}`} className="task" style={{ display: "block" }}>
+              <div className="title">{p.summary || "Tap to review this message"}</div>
+              <div className="sub-line">Review and save</div>
+            </Link>
+          ))}
         </>
       )}
 
-      {data && groups && tab === "Done" && (
+      {data && groups && !nothingYet && tab === "Done" && (
         <>
           {groups.done.length === 0 && <div className="empty"><p>Completed tasks show up here.</p></div>}
           {groups.done.map(row)}
