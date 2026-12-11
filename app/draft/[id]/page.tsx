@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, enablePush, fmtTime, sendJson } from "@/lib/client";
 import { addDays, formatDateLabel, relativeDayLabel, zonedToUtc } from "@/lib/time";
 import FeedbackSheet, { shouldAskSuccessFeedback, type FeedbackKind } from "@/components/FeedbackSheet";
+import DateField from "@/components/DateField";
 
 type ServerTask = {
   title: string;
@@ -225,7 +226,8 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   function passed(date: string, time: string): boolean {
     return zonedToUtc(date, time, tz).getTime() <= Date.now() + 30 * 1000;
   }
-    if (error && !draft) {
+
+  if (error && !draft) {
     return (
       <>
         <div className="banner error">{error}</div>
@@ -234,8 +236,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
     );
   }
   if (!draft) return <p className="muted">Opening your message…</p>;
-
-  const eveningTime = draft.settings.evening_time;
+    const eveningTime = draft.settings.evening_time;
   const morningTime = draft.settings.morning_time;
 
   return (
@@ -306,7 +307,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
 
               <div className="due-card">
                 <div className="due-row">
-                  <div>
+                  <div style={{ flex: 1 }}>
                     <div className="eyebrow">
                       Due date{!t.due_date && <span className="req"> · required</span>}
                     </div>
@@ -316,7 +317,12 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
                         <div className="due-sub">{relativeDayLabel(t.due_date, today)}</div>
                       </>
                     ) : (
-                      <div className="due-big muted-big">Not set</div>
+                      <DateField
+                        value=""
+                        min={today}
+                        placeholder="Select a date"
+                        onChange={(v) => update(i, { due_date: v || null })}
+                      />
                     )}
                   </div>
                   {t.due_date && (
@@ -325,14 +331,15 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
                     </button>
                   )}
                 </div>
-                {(!t.due_date || editingDue === i) && (
-                  <input
-                    type="date"
-                    style={{ marginTop: 10 }}
-                    min={today}
-                    value={t.due_date ?? ""}
-                    onChange={(e) => update(i, { due_date: e.target.value || null })}
-                  />
+                {t.due_date && editingDue === i && (
+                  <div style={{ marginTop: 10 }}>
+                    <DateField
+                      value={t.due_date}
+                      min={today}
+                      placeholder="Select a date"
+                      onChange={(v) => update(i, { due_date: v || null })}
+                    />
+                  </div>
                 )}
 
                 <div className="due-row" style={{ marginTop: 14 }}>
