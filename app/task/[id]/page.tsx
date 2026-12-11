@@ -5,7 +5,6 @@ import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, fmtInstant, sendJson } from "@/lib/client";
 import { zonedToUtc } from "@/lib/time";
-import FeedbackSheet from "@/components/FeedbackSheet";
 
 type Detail = {
   task: {
@@ -35,7 +34,6 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
-  const [feedback, setFeedback] = useState(false);
   const [newReminder, setNewReminder] = useState("");
   const [addingReminder, setAddingReminder] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,7 +77,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   async function discard() {
     if (!confirm("Discard this task?")) return;
     await api(`/api/tasks/${id}`, { method: "DELETE" });
-    setFeedback(true);
+    router.push("/");
   }
 
   async function addReminder() {
@@ -191,8 +189,6 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
           <button className="text danger" onClick={discard}>Discard</button>
         </div>
       </div>
-
-      {feedback && <FeedbackSheet kind="discarded_task" excerpt={source || title} onDone={() => router.push("/")} />}
     </>
   );
 }
