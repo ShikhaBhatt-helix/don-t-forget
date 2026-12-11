@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import InstallButton from "@/components/InstallButton";
+import { passGate } from "@/lib/gate";
 
 // Page files may only export the page itself, so the key is a plain constant (also used in app/page.tsx).
 const WELCOMED_KEY = "df_welcomed";
@@ -15,6 +16,7 @@ export default function WelcomePage() {
     } catch {
       /* ignore */
     }
+    passGate();
     router.replace("/");
   }
 
@@ -24,30 +26,29 @@ export default function WelcomePage() {
         <div className="logo" aria-hidden="true">⏰</div>
         <h1>{"Don't Forget"}</h1>
         <p className="muted" style={{ fontSize: "1rem", marginTop: 8 }}>
-          Forward the WhatsApp text and voice notes in English, Hindi, or Hinglish and turn them into clear tasks with
-          deadlines and reminders.
+          Turn messages and voice notes in English, हिन्दी or Hinglish into tasks with due dates and reminders.
         </p>
 
         <div className="card" style={{ marginTop: 22 }}>
           <div className="feature">
-            <span className="dot" aria-hidden="true">↗</span>
+            <span className="dot" aria-hidden="true">✎</span>
             <span>
-              <b>Forward in two taps</b>
-              <span className="muted">Share any text or voice note directly from WhatsApp.</span>
+              <b>Type, paste or speak</b>
+              <span className="muted">On any phone or computer, type or paste a message, or record a voice note in the app.</span>
             </span>
           </div>
           <div className="feature">
-            <span className="dot" aria-hidden="true">✦</span>
+            <span className="dot" aria-hidden="true">↗</span>
             <span>
-              <b>Summarize &amp; extract tasks</b>
-              <span className="muted">Groceries, bills, or school notices get deadlines automatically.</span>
+              <b>Forward from WhatsApp (Android only)</b>
+              <span className="muted">Install the app, then share a text or voice note from WhatsApp straight into it. On iPhone and desktop, paste the text or record it instead.</span>
             </span>
           </div>
           <div className="feature">
             <span className="dot" aria-hidden="true">🔔</span>
             <span>
-              <b>Remind on your schedule</b>
-              <span className="muted">Choose when to be nudged, before the due date or on the day.</span>
+              <b>Reminders on your schedule</b>
+              <span className="muted">Pick when to be nudged. On iPhone, add the app to your Home Screen first (iOS 16.4 or later).</span>
             </span>
           </div>
         </div>
@@ -57,10 +58,10 @@ export default function WelcomePage() {
         <button className="primary block" style={{ padding: "14px 18px", fontSize: "1.05rem" }} onClick={start}>
           Try now
         </button>
-                <div style={{ marginTop: 10 }}>
+        <div style={{ marginTop: 10 }}>
           <InstallButton className="block" />
         </div>
-        <p className="muted small" style={{ marginTop: 12 }}>10 free messages. No sign-up needed.</p>
+        <p className="muted small" style={{ marginTop: 12 }}>No sign-up needed.</p>
       </div>
     </div>
   );
