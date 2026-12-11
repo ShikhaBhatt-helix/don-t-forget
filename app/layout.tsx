@@ -15,11 +15,21 @@ export const viewport: Viewport = {
   themeColor: "#8a4b22",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+      <head>
+        {/* Catch the browser's install event early so the Install button never misses it. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__dfInstall=e;});",
+          }}
+        />
+      </head>
       <body>
         <ServiceWorkerRegister />
         <main className="wrap">{children}</main>
