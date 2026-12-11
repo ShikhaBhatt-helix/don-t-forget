@@ -54,9 +54,10 @@ export async function handleIncoming(args: {
       .single();
     if (error) throw error;
 
-    // Count the message once it has been processed, so failures do not use up the free quota.
-    await supabase.from("devices").update({ messages_used: device.messages_used + 1 }).eq("id", device.id);
-
+    await supabase
+      .from("devices")
+      .update({ messages_used: device.messages_used + 1, last_message_at: new Date().toISOString() })
+      .eq("id", device.id);
     return { kind: "draft", id: data.id };
   } catch (e) {
     if (e instanceof UserFacingError) return { kind: "error", message: e.message };
