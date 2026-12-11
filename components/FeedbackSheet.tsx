@@ -2,8 +2,35 @@
 
 import { useState } from "react";
 import { api, sendJson } from "@/lib/client";
+import { decideSuccessFeedback } from "@/lib/feedback";
 
 export type FeedbackKind = "saved" | "discarded_task" | "discarded_info";
+
+const SAVES_KEY = "df_save_count";
+const SENT_KEY = "df_success_feedback_sent";
+
+/**
+ * Call once after each successful save. Returns true when the success feedback screen should be shown:
+ * on the 1st, 2nd, 3rd, 5th, 8th, 13th ... save (Fibonacci), and never again once feedback was sent.
+ * If storage is blocked it returns false, so nobody is asked repeatedly.
+ */
+export function shouldAskSuccessFeedback(): boolean {
+  try {
+    const { count, ask } = decideSuccessFeedback(Number(localStorage.getItem(SAVES_KEY) ?? 0), localStorage.getItem(SENT_KEY) === "1");
+    localStorage.setItem(SAVES_KEY, String(count));
+    return ask;
+  } catch {
+    return false;
+  }
+}
+
+function markSuccessFeedbackSent() {
+  try {
+    localStorage.setItem(SENT_KEY, "1");
+  } catch {
+    /* ignore */
+  }
+}
 
 const COPY: Record<FeedbackKind, { icon: string; title: string; ask: string; tags: string[]; placeholder: string }> = {
   saved: {
@@ -15,16 +42,16 @@ const COPY: Record<FeedbackKind, { icon: string; title: string; ask: string; tag
   },
   discarded_task: {
     icon: "🗑️",
-    title: "No problem, it's gone.",
-    ask: "Help us get better. What was off?",
-    tags: ["Wrong title", "Wrong date", "Changed my mind", "Other"],
+    title: "Discarded.",
+    ask: "Why are you discarding it?",
+    tags: ["Not a task", "Wrong title", "Wrong date", "Changed my mind", "Other"],
     placeholder: "Tell us more (optional)",
   },
   discarded_info: {
     icon: "🗑️",
     title: "Discarded.",
-    ask: "Was that the right call? Tell us what we got wrong.",
-    tags: ["It was a task", "Not useful", "Spam or an ad", "Other"],
+    ask: "Why are you discarding it?",
+    tags: ["Not a task", "It was a task", "Not useful", "Spam or an ad", "Other"],
     placeholder: "Tell us more (optional)",
   },
 };
@@ -44,32 +71,34 @@ export default function FeedbackSheet(props: { kind: FeedbackKind; excerpt?: str
     // Feedback is best effort: never block the user if it fails.
     await api("/api/feedback", sendJson("POST", { kind, rating, tags, comment, excerpt: excerpt?.slice(0, 300) })).catch(() => null);
     setBusy(false);
+    // Success feedback is asked until it has been sent once; skipping does not count.
+    if (kind === "saved") markSuccessFeedbackSent();
     onDone();
   }
 
   return (
     <div className="sheet-backdrop">
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Feedback" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-icon">{copy.icon}</div>
         <h2 style={{ fontSize: "1.25rem" }}>{copy.title}</h2>
         <p className="muted">{copy.ask}</p>
 
         {kind === "saved" ? (
-          <div style={{ margin: "12px 0" }}>
-            <div className="chips" style={{ justifyContent: "center" }}>
+          <>
+            <div className="rating">
               {[1, 2, 3, 4, 5].map((n) => (
-                <button key={n} type="button" className={`chip ${rating === n ? "on" : ""}`} onClick={() => setRating(n)} aria-pressed={rating === n}>
+                <button key={n} type="button" className={rating === n ? "on" : ""} onClick={() => setRating(n)} aria-pressed={rating === n} aria-label={`${n} out of 5`}>
                   {n}
                 </button>
               ))}
             </div>
-            <div className="row between small muted" style={{ marginTop: 6 }}>
+            <div className="rating-labels">
               <span>Missed it</span>
               <span>Spot on</span>
             </div>
-          </div>
+          </>
         ) : (
-          <div className="chips" style={{ justifyContent: "center", margin: "12px 0" }}>
+          <div className="chips" style={{ margin: "14px 0" }}>
             {copy.tags.map((t) => (
               <button
                 key={t}
