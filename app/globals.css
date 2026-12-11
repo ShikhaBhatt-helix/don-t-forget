@@ -359,3 +359,14 @@ button:active:not(:disabled) { opacity: 0.85; }
   button > * + * { margin-left: 6px; }
   .wave i + i { margin-left: 3px; }
 }
+
+/* Reminder rows: keep the tick and text on the left (buttons centre their content by default). */
+.rem { justify-content: flex-start; text-align: left; }
+.rem-text { text-align: left; }
+
+/* Upload button: looks clickable */
+.upload-btn { border: 1.5px dashed var(--brand); color: var(--brand); background: transparent; font-weight: 600; }
+@media (hover: hover) { .upload-btn:hover:not(:disabled) { background: var(--brand-soft); } }
+
+/* Upcoming dates inside the Pending list */
+.date-label { font-size: 0.85rem; font-weight: 600; color: var(--muted); margin: 12px 4px 2px; }
