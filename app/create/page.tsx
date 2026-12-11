@@ -125,7 +125,7 @@ export default function CreatePage() {
               </button>
             )}
             <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
-              Say it in English, हिन्दी or Hinglish, with the date and time if you have one.
+              Speak in English, Hindi or Hinglish. Mention the date and time if you have them.
             </p>
           </div>
         )}
@@ -138,13 +138,15 @@ export default function CreatePage() {
               <textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="कल शाम 5 बजे बिजली का बिल भरना है"
+                placeholder="For example: Pay the electricity bill tomorrow at 5 pm"
               />
             </label>
             <button className={micOk ? "block" : "primary block"} disabled={busy} onClick={() => submit(null)}>
               {busy ? <span className="spinner" /> : null} {busy ? "Reading…" : "Make a task"}
             </button>
-            <button className="text block" disabled={busy} onClick={() => fileRef.current?.click()}>Upload a saved voice note</button>
+            <button className="block upload-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
+              <span aria-hidden="true">⬆</span> Upload a saved voice note
+            </button>
             <input
               ref={fileRef}
               type="file"
