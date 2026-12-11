@@ -370,3 +370,22 @@ button:active:not(:disabled) { opacity: 0.85; }
 
 /* Upcoming dates inside the Pending list */
 .date-label { font-size: 0.85rem; font-weight: 600; color: var(--muted); margin: 12px 4px 2px; }
+/* Date and time pickers: stay inside the card on phones, even when empty */
+input[type="date"], input[type="time"], input[type="datetime-local"] {
+  -webkit-appearance: none; appearance: none;
+  display: block; width: 100%; max-width: 100%; min-width: 0; min-height: 46px;
+  box-sizing: border-box; text-align: left; line-height: 1.2;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value { text-align: left; min-height: 1.2em; margin: 0; }
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator { cursor: pointer; }
+.due-card { overflow: hidden; }
+.due-row > div { min-width: 0; }
+.due-big { overflow-wrap: anywhere; }
+.due-card .row { flex-wrap: wrap; }
+.due-card .row input { flex: 1 1 140px; }
+@media (max-width: 480px) {
+  .due-big { font-size: 1.35rem; }
+  .due-card { padding: 12px 14px; }
+}
