@@ -1,33 +1,99 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
+import { canRecord, MAX_RECORD_SECONDS, startRecording, type Recording } from "@/lib/recorder";
+
+type Mode = "idle" | "recording" | "working";
+
+function clock(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
 
 export default function CreatePage() {
   const router = useRouter();
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<Mode>("idle");
+  const [seconds, setSeconds] = useState(0);
+  const [micOk, setMicOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const recRef = useRef<Recording | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const startedRef = useRef(0);
+
+  useEffect(() => {
+    setMicOk(canRecord());
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      recRef.current?.cancel();
+    };
+  }, []);
 
   async function submit(file?: File | null) {
     setError(null);
     if (!file && !text.trim()) {
-      setError("Paste a message or choose a voice note first.");
+      setError("Type or paste a message, or record a voice note first.");
       return;
     }
-    setBusy(true);
+    setMode("working");
     const form = new FormData();
     if (text.trim()) form.set("text", text.trim());
     if (file) form.set("audio", file);
     form.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone);
     const res = await api<{ draft_id?: string; limit?: boolean; error?: string }>("/api/process", { method: "POST", body: form });
-    setBusy(false);
-    if (res.ok && res.data.draft_id) router.push(`/draft/${res.data.draft_id}`);
-    else if (res.data?.limit) router.push("/limit");
+    if (res.ok && res.data.draft_id) {
+      router.push(`/draft/${res.data.draft_id}`);
+      return;
+    }
+    setMode("idle");
+    if (res.data?.limit) router.push("/limit");
     else setError(res.data?.error ?? "Something went wrong. Please try again.");
   }
+
+  async function startVoice() {
+    setError(null);
+    try {
+      recRef.current = await startRecording();
+    } catch {
+      setError("Could not use the microphone. Allow microphone access in your browser settings and try again.");
+      return;
+    }
+    startedRef.current = Date.now();
+    setSeconds(0);
+    setMode("recording");
+    timerRef.current = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - startedRef.current) / 1000);
+      setSeconds(elapsed);
+      if (elapsed >= MAX_RECORD_SECONDS) finishVoice();
+    }, 500);
+  }
+
+  async function finishVoice() {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+    const rec = recRef.current;
+    recRef.current = null;
+    if (!rec) return;
+    const file = await rec.stop();
+    if (file.size < 4000) {
+      setMode("idle");
+      setError("That recording was too short. Hold on a little longer and try again.");
+      return;
+    }
+    await submit(file);
+  }
+
+  function cancelVoice() {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+    recRef.current?.cancel();
+    recRef.current = null;
+    setMode("idle");
+  }
+
+  const busy = mode === "working";
 
   return (
     <>
@@ -39,31 +105,64 @@ export default function CreatePage() {
       </div>
 
       <div className="card stack">
-        <label className="field">
-          <span>Paste a WhatsApp message</span>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Kal maid nahi aayegi, Sunday bhi chhutti" />
-        </label>
-        <button className="primary block" disabled={busy} onClick={() => submit(null)}>
-          {busy ? <span className="spinner" /> : null} {busy ? "Reading…" : "Make a task"}
-        </button>
-        <p className="muted small" style={{ textAlign: "center" }}>or</p>
-        <button className="block" disabled={busy} onClick={() => fileRef.current?.click()}>Upload a voice note</button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="audio/*,.opus,.ogg,.m4a,.mp3,.aac,.wav"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) submit(f);
-          }}
-        />
+        {micOk && (
+          <div className="rec">
+            {mode === "recording" ? (
+              <>
+                <div className="rec-live" role="status" aria-live="polite">
+                  <span className="rec-dot" aria-hidden="true" />
+                  <span className="mono">Recording {clock(seconds)}</span>
+                  <span className="muted small">max {clock(MAX_RECORD_SECONDS)}</span>
+                </div>
+                <div className="row">
+                  <button className="primary" style={{ flex: 1 }} onClick={finishVoice}>Done, make a task</button>
+                  <button className="text" onClick={cancelVoice}>Cancel</button>
+                </div>
+              </>
+            ) : (
+              <button className="primary block" disabled={busy} onClick={startVoice}>
+                🎤 {busy ? "Reading…" : "Record a voice note"}
+              </button>
+            )}
+            <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
+              Say it in English, हिन्दी or Hinglish, with the date and time if you have one.
+            </p>
+          </div>
+        )}
+
+        {mode !== "recording" && (
+          <>
+            {micOk && <p className="muted small" style={{ textAlign: "center" }}>or type or paste a message</p>}
+            <label className="field">
+              <span>Message</span>
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="कल शाम 5 बजे बिजली का बिल भरना है"
+              />
+            </label>
+            <button className={micOk ? "block" : "primary block"} disabled={busy} onClick={() => submit(null)}>
+              {busy ? <span className="spinner" /> : null} {busy ? "Reading…" : "Make a task"}
+            </button>
+            <button className="text block" disabled={busy} onClick={() => fileRef.current?.click()}>Upload a saved voice note</button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="audio/*,.opus,.ogg,.m4a,.mp3,.aac,.wav"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) submit(f);
+              }}
+            />
+          </>
+        )}
         {error && <p className="small" style={{ color: "var(--danger)" }}>{error}</p>}
       </div>
 
       <p className="muted small" style={{ textAlign: "center" }}>
-        On Android you can also share straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
+        On Android you can also share a text or voice note straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
       </p>
     </>
   );
