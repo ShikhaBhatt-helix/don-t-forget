@@ -1,5 +1,6 @@
 import { describeNow, todayInTz } from "./time.ts";
 import { normalizeParsed, type ParsedMessage } from "./normalize.ts";
+import { hindiDate, hindiTime } from "./hindi.ts";
 
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024; // Vercel serverless request bodies are limited to about 4.5 MB.
 
@@ -53,8 +54,10 @@ Rules:
 - is_task = false for INFORMATION ONLY: news, announcements, FYIs, status updates ("water supply is back"), greetings, good-morning forwards, jokes, motivational quotes, promotions, OTPs, photos or links shared without a request, and chit-chat. A date in the text does NOT make it a task by itself; there must be something the reader has to do. When unsure, choose false.
 - When is_task is false, return an empty tasks array, and make summary a short plain description of what the message says.
 - Notices become a task only when they need action or attendance (for example "water cut 10 am to 2 pm, store water" or "society meeting Sunday 6 pm").
+- Messages about a change of plan or availability on a day are tasks too, because the reader must note or act on them: someone will not come, will be late, a class or meeting is cancelled or moved, a holiday. Example: "मैं कल नहीं आऊंगी" means "I will not come tomorrow": is_task true, title "मैं कल नहीं आऊंगी" (or a short form), due_date tomorrow.
 - title: short, imperative, in the message's language. Keep names, amounts and quantities unchanged.
 - due_date as YYYY-MM-DD. Words: aaj/today = today; kal = tomorrow when talking about the future (yesterday only if clearly past); parso = day after tomorrow; agle hafte/next week = same weekday next week; is mahine/this month with no day = last day of this month; weekday names = the next occurrence. If a date has no year, use the next future occurrence.
+- Hindi in Devanagari works the same way. आज = today; कल = tomorrow for a future statement (आऊंगी, जाऊंगा, होगा, करना है) and yesterday for a past one (था, गया, आई); परसों = day after tomorrow; अगले हफ्ते = next week; सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार are Monday to Sunday (put the English name in stated_weekday). Devanagari digits ०१२३४५६७८९ are 0123456789. बजे means o'clock: सुबह 7 बजे = 07:00, दोपहर 2 बजे = 14:00, शाम 5 बजे = 17:00, रात 9 बजे = 21:00. Keep titles in Devanagari when the message is in Devanagari.
 - due_time as HH:MM in 24 hour time when a time is stated (for a range such as 10 am to 2 pm use the start). Words: subah = 09:00, dopahar = 14:00, shaam = 18:00, raat = 21:00 only if no clearer time is given and the message implies a time of day.
 - stated_weekday: if the message names a weekday AND also gives a numeric date, put the weekday name in English here; never fix a mismatch yourself.
 - recurrence: only when stated (every month, har mahine, every Sunday), else null.
@@ -171,7 +174,20 @@ export async function processMessage(input: {
     throw new UserFacingError("Could not read the AI response. Please try again.");
   }
 
-  const parsed = normalizeParsed(raw, todayInTz(input.tz, now));
+   const today = todayInTz(input.tz, now);
+  const parsed = normalizeParsed(raw, today);
   if (!input.audio && !parsed.transcript) parsed.transcript = "";
+
+  // Safety net for Hindi and Hinglish: if the AI found a task but left the date or time empty, read
+  // simple words such as कल, आज, परसों and "शाम 5 बजे" ourselves. Never overrides what the AI found.
+  const source = input.text || parsed.transcript;
+  if (source) {
+    const date = hindiDate(source, today);
+    const time = hindiTime(source);
+    for (const t of parsed.tasks) {
+      if (!t.due_date && !t.check && date) t.due_date = date;
+      if (!t.due_time && time && t.due_date) t.due_time = time;
+    }
+  }
   return parsed;
 }
