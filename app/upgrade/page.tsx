@@ -34,7 +34,7 @@ export default function UpgradePage() {
         </div>
       </div>
 
-      {free && (
+      {free && free.limit > 0 && (
         <div className="card">
           <div className="eyebrow">Your free messages</div>
           <div className="due-big">
