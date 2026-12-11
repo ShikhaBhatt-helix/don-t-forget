@@ -51,14 +51,16 @@ export function urlBase64ToUint8Array(base64: string): Uint8Array {
 }
 
 export function isIos(): boolean {
-  return /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const ua = navigator.userAgent;
+  // iPads running iPadOS 13+ report themselves as a Mac but have a touch screen.
+  return /iphone|ipad|ipod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
 }
 
-export function isStandalone(): boolean {
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    (navigator as unknown as { standalone?: boolean }).standalone === true
-  );
+/** iOS version as a number like 16.04 for 16.4, or null when not on iOS. */
+export function iosVersion(): number | null {
+  if (!isIos()) return null;
+  const m = navigator.userAgent.match(/OS (\d+)[_.](\d+)/);
+  return m ? Number(m[1]) + Number(m[2]) / 100 : null;
 }
 
 export async function registerServiceWorker() {
@@ -75,6 +77,10 @@ export type PushResult = { ok: true } | { ok: false; reason: string };
 /** Asks permission, subscribes this browser to push and tells the server. */
 export async function enablePush(): Promise<PushResult> {
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        const ios = iosVersion();
+    if (ios !== null && ios < 16.04) {
+      return { ok: false, reason: "Reminder notifications on iPhone need iOS 16.4 or later. Your tasks still work; update iOS to get reminders." };
+    }
     if (isIos() && !isStandalone()) {
       return { ok: false, reason: "On iPhone, tap Share, then Add to Home Screen, and open the app from there to turn on reminders." };
     }
