@@ -44,7 +44,14 @@ export default function ProfilePage() {
         <p className="muted small">Your tasks are saved on this device. Sign-in is coming later.</p>
       </div>
 
-      {free && (
+      {free && free.limit <= 0 && (
+        <div className="card">
+          <b>Messages added</b>
+          <p className="muted small">{free.used} so far. There is no limit right now. Your saved tasks and reminders always keep working.</p>
+        </div>
+      )}
+
+      {free && free.limit > 0 && (
         <div className="card">
           <div className="row between">
             <b>Free messages</b>
