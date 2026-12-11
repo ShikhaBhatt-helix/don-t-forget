@@ -5,7 +5,7 @@ import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, enablePush, fmtTime, sendJson } from "@/lib/client";
 import { addDays, formatDateLabel, relativeDayLabel, zonedToUtc } from "@/lib/time";
-import FeedbackSheet, { type FeedbackKind } from "@/components/FeedbackSheet";
+import FeedbackSheet, { shouldAskSuccessFeedback, type FeedbackKind } from "@/components/FeedbackSheet";
 
 type ServerTask = {
   title: string;
@@ -146,7 +146,13 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
         };
       }),
     });
-    if (ok) setFeedback("saved");
+    if (ok) afterAction("saved");
+  }
+
+  // After a save, feedback follows the Fibonacci schedule (and stops once sent). After a discard it is always asked.
+  function afterAction(kind: FeedbackKind) {
+    if (kind !== "saved" || shouldAskSuccessFeedback()) setFeedback(kind);
+    else router.push("/");
   }
 
   // Reminders permission is asked here, the first time someone saves a task.
@@ -182,7 +188,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   async function discard() {
     if (!confirm("Discard this message?")) return;
     const asTask = isTask || askReminder;
-    if (await post({ action: "discard" })) setFeedback(asTask ? "discarded_task" : "discarded_info");
+    if (await post({ action: "discard" })) afterAction(asTask ? "discarded_task" : "discarded_info");
   }
 
   function startReminder() {
@@ -219,8 +225,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   function passed(date: string, time: string): boolean {
     return zonedToUtc(date, time, tz).getTime() <= Date.now() + 30 * 1000;
   }
-
-  if (error && !draft) {
+    if (error && !draft) {
     return (
       <>
         <div className="banner error">{error}</div>
@@ -267,7 +272,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
         {source && <p className="quote" style={{ margin: "8px 0 0" }}>{`“${source}”`}</p>}
         {draft.message.summary && <p style={{ margin: "8px 0 0", fontWeight: 600 }}>{draft.message.summary}</p>}
       </div>
-      
+
       {(isTask || askReminder) &&
         tasks.map((t, i) => {
           const choice = t.check;
