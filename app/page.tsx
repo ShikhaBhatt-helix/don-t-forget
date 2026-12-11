@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api, enablePush, fmtInstant, fmtTime, isOverdue, registerServiceWorker, sendJson } from "@/lib/client";
+import { api, enablePush, fmtInstant, fmtTime, isOverdue, isStandalone, registerServiceWorker, sendJson } from "@/lib/client";
+import { gatePassed, passGate } from "@/lib/gate";
 import { formatDateLabel } from "@/lib/time";
 import InstallButton from "@/components/InstallButton";
 
@@ -68,31 +69,45 @@ function Home() {
     }
   }, []);
 
-  useEffect(() => {
-    // Decide before anything is shown: first-time visitors go straight to the landing page.
-    let welcomed = false;
-    try {
-      welcomed = localStorage.getItem(WELCOMED_KEY) === "1";
-    } catch {
-      /* ignore */
-    }
-    if (!welcomed) {
-      router.replace("/welcome");
-      return;
+    useEffect(() => {
+    // Decide before anything is shown. Opening the site link always starts on the welcome page. We skip it
+    // only for a reload or Back, and for the installed app once the person has seen the welcome page.
+    if (!gatePassed()) {
+      let welcomed = false;
+      try {
+        welcomed = localStorage.getItem(WELCOMED_KEY) === "1";
+      } catch {
+        /* ignore */
+      }
+      let navType: string | undefined;
+      try {
+        navType = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+      } catch {
+        /* ignore */
+      }
+      const returning = welcomed && (isStandalone() || navType === "reload" || navType === "back_forward");
+      if (!returning) {
+        router.replace("/welcome");
+        return;
+      }
+      passGate();
     }
     setReady(true);
     registerServiceWorker();
     load();
+    // Count one app open per browser session.
+    try {
+      if (sessionStorage.getItem("df_open_logged") !== "1") {
+        sessionStorage.setItem("df_open_logged", "1");
+        api("/api/track", { method: "POST" });
+      }
+    } catch {
+      /* ignore */
+    }
     // Remember the phone's time zone so dates and reminders use local time.
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     api("/api/settings", sendJson("PATCH", { tz }));
   }, [load, router]);
-
-  async function toggleDone(t: Task) {
-    setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x)) } : d));
-    await api(`/api/tasks/${t.id}`, sendJson("PATCH", { done: !t.done }));
-    load();
-  }
 
   async function turnOnReminders() {
     setPushMsg(null);
@@ -164,7 +179,7 @@ function Home() {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <InstallButton />
-          {data && (
+          {data && data.free.limit > 0 && (
             <Link href="/profile" className="free-chip mono" aria-label="Free messages left">
               {Math.max(0, data.free.limit - data.free.used)}/{data.free.limit} free
             </Link>
@@ -195,7 +210,10 @@ function Home() {
       {data && groups && nothingYet && (
         <div className="empty">
           <div className="empty-icon">✓</div>
-          <h2>Forward a message to get started</h2>
+                    <h2>Add your first task</h2>
+          <p>Tap <b>Create</b> to type or paste a message, or record a voice note.</p>
+          <p>On Android you can also share a text or voice note from WhatsApp: press and hold it, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.</p>
+          <p className="small" style={{ marginTop: 14 }}>No sign-up needed.</p>
           <p>
             In WhatsApp, press and hold a message, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.
           </p>
