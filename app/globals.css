@@ -389,3 +389,16 @@ input[type="time"]::-webkit-calendar-picker-indicator { cursor: pointer; }
   .due-big { font-size: 1.35rem; }
   .due-card { padding: 12px 14px; }
 }
+/* Date field with a placeholder (nothing picked by default) */
+.date-field {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 8px; min-height: 50px; padding: 0 14px; box-sizing: border-box; width: 100%;
+  border: 1.5px dashed var(--brand); border-radius: 12px; background: var(--card);
+  color: var(--muted); font-size: 1rem; cursor: pointer;
+}
+.date-field .df-val { color: var(--text); font-weight: 600; }
+.date-field input[type="date"] {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0;
+  border: 0; background: transparent; opacity: 0; cursor: pointer; font-size: 16px;
+}
+@media (hover: hover) { .date-field:hover { background: var(--brand-soft); } }
