@@ -41,7 +41,7 @@ export default function WelcomePage() {
             <span className="dot" aria-hidden="true">↗</span>
             <span>
               <b>Forward from WhatsApp (Android only)</b>
-              <span className="muted">Install the app, then share a text or voice note from WhatsApp straight into it. On iPhone and desktop, paste the text or record it instead.</span>
+              <span className="muted">Install the app, then share a voice note from WhatsApp straight into it. On iPhone and desktop, paste the text or record it instead.</span>
             </span>
           </div>
           <div className="feature">
