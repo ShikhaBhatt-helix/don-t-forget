@@ -105,34 +105,20 @@ export default function CreatePage() {
       </div>
 
       <div className="card stack">
-        {micOk && (
+        {mode === "recording" ? (
           <div className="rec">
-            {mode === "recording" ? (
-              <>
-                <div className="rec-live" role="status" aria-live="polite">
-                  <span className="rec-dot" aria-hidden="true" />
-                  <span className="mono">Recording {clock(seconds)}</span>
-                  <span className="muted small">max {clock(MAX_RECORD_SECONDS)}</span>
-                </div>
-                <div className="row">
-                  <button className="primary" style={{ flex: 1 }} onClick={finishVoice}>Done, make a task</button>
-                  <button className="text" onClick={cancelVoice}>Cancel</button>
-                </div>
-              </>
-            ) : (
-              <button className="primary block" disabled={busy} onClick={startVoice}>
-                🎤 {busy ? "Reading…" : "Record a voice note"}
-              </button>
-            )}
-            <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
-              Speak in English, Hindi or Hinglish. Mention the date and time if you have them.
-            </p>
+            <div className="rec-live" role="status" aria-live="polite">
+              <span className="rec-dot" aria-hidden="true" />
+              <span className="mono">Recording {clock(seconds)}</span>
+              <span className="muted small">max {clock(MAX_RECORD_SECONDS)}</span>
+            </div>
+            <div className="row">
+              <button className="primary" style={{ flex: 1 }} onClick={finishVoice}>Done, make a task</button>
+              <button className="text" onClick={cancelVoice}>Cancel</button>
+            </div>
           </div>
-        )}
-
-        {mode !== "recording" && (
+        ) : (
           <>
-            {micOk && <p className="muted small" style={{ textAlign: "center" }}>or type or paste a message</p>}
             <label className="field">
               <span>Message</span>
               <textarea
@@ -141,9 +127,22 @@ export default function CreatePage() {
                 placeholder="For example: Pay the electricity bill tomorrow at 5 pm"
               />
             </label>
-            <button className={micOk ? "block" : "primary block"} disabled={busy} onClick={() => submit(null)}>
+
+            <button className="primary block" disabled={busy} onClick={() => submit(null)}>
               {busy ? <span className="spinner" /> : null} {busy ? "Reading…" : "Make a task"}
             </button>
+
+            {micOk && (
+              <div>
+                <button className="block" disabled={busy} onClick={startVoice}>
+                  🎤 Record a voice note
+                </button>
+                <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
+                  Speak in English, Hindi or Hinglish. Mention the date and time if you have them.
+                </p>
+              </div>
+            )}
+
             <button className="block upload-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
               <span aria-hidden="true">⬆</span> Upload a saved voice note
             </button>
@@ -164,7 +163,7 @@ export default function CreatePage() {
       </div>
 
       <p className="muted small" style={{ textAlign: "center" }}>
-        On Android you can also share a text or voice note straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
+        On Android you can also share a voice note straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
       </p>
     </>
   );
