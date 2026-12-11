@@ -69,7 +69,7 @@ function Home() {
     }
   }, []);
 
-    useEffect(() => {
+  useEffect(() => {
     // Decide before anything is shown. Opening the site link always starts on the welcome page. We skip it
     // only for a reload or Back, and for the installed app once the person has seen the welcome page.
     if (!gatePassed()) {
@@ -109,6 +109,12 @@ function Home() {
     api("/api/settings", sendJson("PATCH", { tz }));
   }, [load, router]);
 
+  async function toggleDone(t: Task) {
+    setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x)) } : d));
+    await api(`/api/tasks/${t.id}`, sendJson("PATCH", { done: !t.done }));
+    load();
+  }
+
   async function turnOnReminders() {
     setPushMsg(null);
     setPushBusy(true);
@@ -132,8 +138,7 @@ function Home() {
     const done = data.tasks.filter((t) => t.done);
     return { open, check, overdue, today, upcoming: groupByDate(upcoming), noDate, done };
   }, [data]);
-
-  function row(t: Task) {
+    function row(t: Task) {
     const items = (t.subtasks ?? []).map((s) => s.text).join(", ");
     const late = !!data && !t.done && isOverdue(t.due_date, data.today);
     const needsCheck = !t.due_date && !!t.date_check;
@@ -162,7 +167,7 @@ function Home() {
       </div>
     );
   }
-  
+
   const nothingYet = data && data.tasks.length === 0;
 
   // Show nothing until we know whether to send this visitor to the landing page.
@@ -210,15 +215,10 @@ function Home() {
       {data && groups && nothingYet && (
         <div className="empty">
           <div className="empty-icon">✓</div>
-                    <h2>Add your first task</h2>
+          <h2>Add your first task</h2>
           <p>Tap <b>Create</b> to type or paste a message, or record a voice note.</p>
           <p>On Android you can also share a text or voice note from WhatsApp: press and hold it, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.</p>
           <p className="small" style={{ marginTop: 14 }}>No sign-up needed.</p>
-          <p>
-            In WhatsApp, press and hold a message, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.
-          </p>
-          <p>On iPhone or desktop, tap <b>Create</b> and paste it instead.</p>
-          <p className="small" style={{ marginTop: 14 }}>No sign-up needed. Your first {data.free.limit} messages are free.</p>
         </div>
       )}
 
