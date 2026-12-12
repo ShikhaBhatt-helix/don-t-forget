@@ -43,13 +43,15 @@ export function parseTwilioForm(params: Record<string, string>): WaInbound | nul
   return { id, from, type: "text", text: params.Body ?? "" };
 }
 
+const SID_RE = /^AC[0-9a-zA-Z]{32}$/;
+
 /**
  * Account ID and auth token for Twilio API calls. The account that sent the webhook (already
  * proven by its signature) wins over the environment setting, so a mismatched TWILIO_ACCOUNT_SID
- * cannot break replies or voice-note downloads.
+ * cannot break replies.
  */
 function creds(accountSid?: string): { sid: string; token: string } {
-  const fromWebhook = accountSid && /^AC[0-9a-zA-Z]{32}$/.test(accountSid) ? accountSid : undefined;
+  const fromWebhook = accountSid && SID_RE.test(accountSid) ? accountSid : undefined;
   const sid = fromWebhook || process.env.TWILIO_ACCOUNT_SID?.trim();
   const token = process.env.TWILIO_AUTH_TOKEN?.trim();
   if (!sid || !token) throw new Error("TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN are not set");
@@ -59,6 +61,8 @@ function creds(accountSid?: string): { sid: string; token: string } {
 function basic(sid: string, token: string): string {
   return `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
 }
+
+const short = (s?: string) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : "none");
 
 /** Short, readable piece of a Twilio error body (code and message), for logs. */
 function brief(body: string): string {
@@ -101,16 +105,24 @@ export function makeTwilioTransport(accountSid?: string): WaTransport {
 
     async downloadAudio(m) {
       if (!m.mediaUrl) throw new Error("no media url");
-      // The media address names the account that owns the file; use that account for the login.
-      const urlSid = m.mediaUrl.match(/Accounts\/(AC[0-9a-zA-Z]{32})/)?.[1];
-      const { sid, token } = creds(urlSid || accountSid);
+      const mediaUrl = m.mediaUrl;
+      const urlSid = mediaUrl.match(/Accounts\/(AC[0-9a-zA-Z]{32})/)?.[1];
+      const token = process.env.TWILIO_AUTH_TOKEN?.trim();
+      if (!token) throw new Error("TWILIO_AUTH_TOKEN is not set");
+
+      // Accounts to try for the login: the media owner, the webhook sender, then the configured one.
+      // A parent account's token can read a subaccount's media, so any of them may be the one that works.
+      const logins = [urlSid, accountSid, process.env.TWILIO_ACCOUNT_SID?.trim()]
+        .filter((s, i, all): s is string => !!s && SID_RE.test(s) && all.indexOf(s) === i)
+        .map((sid) => ({ sid, token }));
+
       // Twilio answers with a redirect to a CDN address. Send the login to Twilio-owned hosts only,
       // and follow redirects by hand because fetch drops the login when the host changes.
       const isTwilioHost = (h: string) => h.endsWith("twilio.com") || h.endsWith("twiliocdn.com");
-      const fetchMedia = async (withLogin: boolean) => {
-        let url = new URL(m.mediaUrl as string);
+      const fetchMedia = async (login?: { sid: string; token: string }) => {
+        let url = new URL(mediaUrl);
         const headers = (u: URL): Record<string, string> =>
-          withLogin && isTwilioHost(u.hostname) ? { Authorization: basic(sid, token) } : {};
+          login && isTwilioHost(u.hostname) ? { Authorization: basic(login.sid, login.token) } : {};
         let res = await fetch(url, { headers: headers(url), redirect: "manual" });
         for (let hop = 0; hop < 4 && res.status >= 300 && res.status < 400; hop++) {
           const next = res.headers.get("location");
@@ -121,23 +133,31 @@ export function makeTwilioTransport(accountSid?: string): WaTransport {
         return { res, url };
       };
 
-      // First try with the login. Media on some accounts is public, so if that is refused, try without.
-      const first = await fetchMedia(true);
-      let { res, url } = first;
-      let firstNote = "";
-      if (res.status === 401 || res.status === 403) {
-        firstNote = `with login ${res.status} ${brief(await res.text().catch(() => ""))}`;
-        ({ res, url } = await fetchMedia(false));
+      const notes: string[] = [];
+      let result: { res: Response; url: URL } | undefined;
+      for (const login of logins) {
+        const r = await fetchMedia(login);
+        if (r.res.ok) {
+          result = r;
+          break;
+        }
+        notes.push(`login ${short(login.sid)} ${r.res.status} ${brief(await r.res.text().catch(() => ""))}`);
+        // Only a refused login is worth retrying with another account.
+        if (r.res.status !== 401 && r.res.status !== 403) break;
       }
-      if (!res.ok) {
-        const short = (s?: string) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : "none");
-        const second = `${firstNote ? "no login " : ""}${res.status} ${brief(await res.text().catch(() => ""))}`;
+      // Media on some accounts is public, so as a last try, ask without any login.
+      if (!result) {
+        const r = await fetchMedia();
+        if (r.res.ok) result = r;
+        else notes.push(`no login ${r.res.status} ${brief(await r.res.text().catch(() => ""))}`);
+      }
+      if (!result) {
         throw new Error(
-          `media download failed at ${url.hostname}; media account ${short(urlSid)}, used account ${short(sid)}, token length ${token.length}; ${firstNote ? `${firstNote}; ` : ""}${second}`
+          `media download failed; media account ${short(urlSid)}, token length ${token.length}; ${notes.join("; ")}`
         );
       }
-      const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
-      return { bytes: await res.arrayBuffer(), mimeType };
+      const mimeType = m.mediaType || result.res.headers.get("content-type") || "audio/ogg";
+      return { bytes: await result.res.arrayBuffer(), mimeType };
     },
   };
 }
