@@ -59,14 +59,24 @@ export const twilioTransport: WaTransport = {
     const { sid, token } = creds();
     const from = process.env.TWILIO_WHATSAPP_FROM?.trim();
     if (!from) throw new Error("TWILIO_WHATSAPP_FROM is not set");
+    // Some Twilio senders reject a plain Body (error 21654, "ContentSid Required"). When a text
+    // content template with one variable ({{1}}) is configured, send the message through it.
+    const contentSid = process.env.TWILIO_CONTENT_SID?.trim();
+    const text = body.slice(0, 1500);
+    const params = new URLSearchParams({
+      From: from.startsWith("whatsapp:") ? from : `whatsapp:${from}`,
+      To: `whatsapp:+${to}`,
+    });
+    if (contentSid) {
+      params.set("ContentSid", contentSid);
+      params.set("ContentVariables", JSON.stringify({ "1": text }));
+    } else {
+      params.set("Body", text);
+    }
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
       method: "POST",
       headers: { Authorization: basic(sid, token), "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        From: from.startsWith("whatsapp:") ? from : `whatsapp:${from}`,
-        To: `whatsapp:+${to}`,
-        Body: body.slice(0, 1500),
-      }),
+      body: params,
     });
     if (!res.ok) console.error("Twilio send failed", res.status, (await res.text().catch(() => "")).slice(0, 300));
   },
@@ -77,7 +87,15 @@ export const twilioTransport: WaTransport = {
   async downloadAudio(m) {
     if (!m.mediaUrl) throw new Error("no media url");
     const { sid, token } = creds();
-    const res = await fetch(m.mediaUrl, { headers: { Authorization: basic(sid, token) } });
+    // Twilio answers with a redirect to a CDN address. Send the login only to Twilio, and follow the redirect without it.
+    let res = await fetch(m.mediaUrl, { headers: { Authorization: basic(sid, token) }, redirect: "manual" });
+    for (let hop = 0; hop < 3 && res.status >= 300 && res.status < 400; hop++) {
+      const next = res.headers.get("location");
+      if (!next) break;
+      const target = new URL(next, m.mediaUrl);
+      const toTwilio = target.hostname.endsWith("twilio.com");
+      res = await fetch(target, { headers: toTwilio ? { Authorization: basic(sid, token) } : {}, redirect: "manual" });
+    }
     if (!res.ok) throw new Error(`media download failed (${res.status})`);
     const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
     return { bytes: await res.arrayBuffer(), mimeType };
