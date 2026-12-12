@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/client";
+import { api, enablePush } from "@/lib/client";
 
 type Status = { available: boolean; linked: boolean; masked: string | null; number: string | null };
 type LinkInfo = { code: string; expiresAt: string; number: string; linkUrl: string; joinUrl: string | null };
+type PushState = "idle" | "busy" | "on" | "error";
 
 // Button + sheet that links this browser to a WhatsApp number. Renders nothing when linking is
-// not set up on the server or the device is already linked.
+// not set up on the server or the device is already linked. The sheet also asks to turn on
+// notifications, because that is how the app says "message added" after something is forwarded.
 export default function LinkWhatsApp({
   label = "Link WhatsApp",
   className = "",
@@ -23,6 +25,8 @@ export default function LinkWhatsApp({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linked, setLinked] = useState(false);
+  const [push, setPush] = useState<PushState>("idle");
+  const [pushMsg, setPushMsg] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -37,6 +41,17 @@ export default function LinkWhatsApp({
   }, []);
   useEffect(() => stop, [stop]);
 
+  async function turnOnNotifications() {
+    setPush("busy");
+    setPushMsg(null);
+    const r = await enablePush();
+    if (r.ok) setPush("on");
+    else {
+      setPush("error");
+      setPushMsg(r.reason);
+    }
+  }
+
   async function begin() {
     setError(null);
     setBusy(true);
@@ -50,6 +65,18 @@ export default function LinkWhatsApp({
     setInfo(r.data);
     setLinked(false);
     setOpen(true);
+
+    // If notifications were already allowed, make sure this device is subscribed without asking again.
+    setPush("idle");
+    setPushMsg(null);
+    try {
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        enablePush().then((p) => setPush(p.ok ? "on" : "idle"));
+      }
+    } catch {
+      /* ignore */
+    }
+
     stop();
     timer.current = setInterval(async () => {
       const s = await api<Status>("/api/wa/status");
@@ -84,8 +111,13 @@ export default function LinkWhatsApp({
                 <div className="sheet-icon" aria-hidden="true">✅</div>
                 <h2>WhatsApp linked</h2>
                 <p className="muted">
-                  Forward any text or voice note to {status.number ?? "our number"} on WhatsApp. It shows up here for you to review.
+                  Forward any text or voice note to {status.number ?? "our number"} on WhatsApp. You will get a notification here when it is added.
                 </p>
+                {push !== "on" && (
+                  <p className="muted small" style={{ marginTop: 8 }}>
+                    Notifications are off, so open the app to see what you forwarded.
+                  </p>
+                )}
                 <button className="primary block" style={{ marginTop: 16 }} onClick={close}>
                   Done
                 </button>
@@ -104,9 +136,24 @@ export default function LinkWhatsApp({
                 <h2>Link WhatsApp</h2>
                 <p className="muted">Works on iPhone and Android. Open WhatsApp and send one message.</p>
 
+                <div className="step">
+                  <b>Turn on notifications</b>
+                  <p className="muted small" style={{ margin: "0 0 8px" }}>
+                    We tell you here when a forwarded message or voice note is added.
+                  </p>
+                  {push === "on" ? (
+                    <p className="small" style={{ color: "var(--brand)" }}>✓ Notifications are on</p>
+                  ) : (
+                    <button className="block" onClick={turnOnNotifications} disabled={push === "busy"}>
+                      {push === "busy" ? "Please wait…" : "Turn on notifications"}
+                    </button>
+                  )}
+                  {pushMsg && <p className="small" style={{ color: "var(--danger)", marginTop: 6 }}>{pushMsg}</p>}
+                </div>
+
                 {info.joinUrl && (
                   <div className="step">
-                    <b>Step 1: join (first time only)</b>
+                    <b>Join (first time only)</b>
                     <a className="btn block" href={info.joinUrl} target="_blank" rel="noopener noreferrer">
                       Open WhatsApp and send the join message
                     </a>
@@ -114,7 +161,7 @@ export default function LinkWhatsApp({
                 )}
 
                 <div className="step">
-                  <b>{info.joinUrl ? "Step 2: send your code" : "Send this code"}</b>
+                  <b>Send your code</b>
                   <div className="code-box">Link {info.code}</div>
                   <a className="btn primary block" href={info.linkUrl} target="_blank" rel="noopener noreferrer">
                     Open WhatsApp
