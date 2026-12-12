@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import InstallButton from "@/components/InstallButton";
+import LinkWhatsApp from "@/components/LinkWhatsApp";
 import { passGate } from "@/lib/gate";
 
 // Page files may only export the page itself, so the key is a plain constant (also used in app/page.tsx).
@@ -40,8 +41,8 @@ export default function WelcomePage() {
           <div className="feature">
             <span className="dot" aria-hidden="true">↗</span>
             <span>
-              <b>Forward from WhatsApp (Android only)</b>
-              <span className="muted">Install the app, then share a voice note from WhatsApp straight into it. On iPhone and desktop, paste the text or record it instead.</span>
+              <b>Forward from WhatsApp</b>
+              <span className="muted">Link WhatsApp once, then forward any text or voice note to our number. Works on iPhone and Android. On Android you can also share straight from WhatsApp into the app.</span>
             </span>
           </div>
           <div className="feature">
@@ -58,6 +59,9 @@ export default function WelcomePage() {
         <button className="primary block" style={{ padding: "14px 18px", fontSize: "1.05rem" }} onClick={start}>
           Try now
         </button>
+        <div style={{ marginTop: 10 }}>
+          <LinkWhatsApp className="block" onLinked={start} />
+        </div>
         <div style={{ marginTop: 10 }}>
           <InstallButton className="block" />
         </div>
