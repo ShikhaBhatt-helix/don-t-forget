@@ -42,7 +42,7 @@ export default function WelcomePage() {
             <span className="dot" aria-hidden="true">↗</span>
             <span>
               <b>Forward from WhatsApp</b>
-              <span className="muted">Link WhatsApp once, then forward any text or voice note to our number. Works on iPhone and Android. On Android you can also share straight from WhatsApp into the app.</span>
+              <span className="muted">Link WhatsApp once, then forward any text message to our number. Voice notes: record them in the app. Works on iPhone and Android. On Android you can also share straight from WhatsApp into the app.</span>
             </span>
           </div>
           <div className="feature">
