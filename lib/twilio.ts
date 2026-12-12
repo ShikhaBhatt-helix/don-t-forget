@@ -43,8 +43,14 @@ export function parseTwilioForm(params: Record<string, string>): WaInbound | nul
   return { id, from, type: "text", text: params.Body ?? "" };
 }
 
-function creds(): { sid: string; token: string } {
-  const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
+/**
+ * Account ID and auth token for Twilio API calls. The account that sent the webhook (already
+ * proven by its signature) wins over the environment setting, so a mismatched TWILIO_ACCOUNT_SID
+ * cannot break replies or voice-note downloads.
+ */
+function creds(accountSid?: string): { sid: string; token: string } {
+  const fromWebhook = accountSid && /^AC[0-9a-zA-Z]{32}$/.test(accountSid) ? accountSid : undefined;
+  const sid = fromWebhook || process.env.TWILIO_ACCOUNT_SID?.trim();
   const token = process.env.TWILIO_AUTH_TOKEN?.trim();
   if (!sid || !token) throw new Error("TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN are not set");
   return { sid, token };
@@ -54,69 +60,73 @@ function basic(sid: string, token: string): string {
   return `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
 }
 
-export const twilioTransport: WaTransport = {
-  async sendText(to, body) {
-    const { sid, token } = creds();
-    const from = process.env.TWILIO_WHATSAPP_FROM?.trim();
-    if (!from) throw new Error("TWILIO_WHATSAPP_FROM is not set");
-    // Some Twilio senders reject a plain Body (error 21654, "ContentSid Required"). When a text
-    // content template with one variable ({{1}}) is configured, send the message through it.
-    const contentSid = process.env.TWILIO_CONTENT_SID?.trim();
-    const text = body.slice(0, 1500);
-    const params = new URLSearchParams({
-      From: from.startsWith("whatsapp:") ? from : `whatsapp:${from}`,
-      To: `whatsapp:+${to}`,
-    });
-    if (contentSid) {
-      params.set("ContentSid", contentSid);
-      params.set("ContentVariables", JSON.stringify({ "1": text }));
-    } else {
-      params.set("Body", text);
-    }
-    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-      method: "POST",
-      headers: { Authorization: basic(sid, token), "Content-Type": "application/x-www-form-urlencoded" },
-      body: params,
-    });
-    if (!res.ok) console.error("Twilio send failed", res.status, (await res.text().catch(() => "")).slice(0, 300));
-  },
-
-  // Twilio has no read receipts for WhatsApp.
-  async markRead() {},
-
-  async downloadAudio(m) {
-    if (!m.mediaUrl) throw new Error("no media url");
-    const { sid, token } = creds();
-    // Twilio answers with a redirect to a CDN address. Send the login to Twilio-owned hosts only,
-    // and follow redirects by hand because fetch drops the login when the host changes.
-    const isTwilioHost = (h: string) => h.endsWith("twilio.com") || h.endsWith("twiliocdn.com");
-    const fetchMedia = async (withLogin: boolean) => {
-      let url = new URL(m.mediaUrl as string);
-      const headers = (u: URL): Record<string, string> =>
-        withLogin && isTwilioHost(u.hostname) ? { Authorization: basic(sid, token) } : {};
-      let res = await fetch(url, { headers: headers(url), redirect: "manual" });
-      for (let hop = 0; hop < 4 && res.status >= 300 && res.status < 400; hop++) {
-        const next = res.headers.get("location");
-        if (!next) break;
-        url = new URL(next, url);
-        res = await fetch(url, { headers: headers(url), redirect: "manual" });
+/** A transport that signs API calls with the account that received the message (falls back to the env setting). */
+export function makeTwilioTransport(accountSid?: string): WaTransport {
+  return {
+    async sendText(to, body) {
+      const { sid, token } = creds(accountSid);
+      const from = process.env.TWILIO_WHATSAPP_FROM?.trim();
+      if (!from) throw new Error("TWILIO_WHATSAPP_FROM is not set");
+      // Some Twilio senders reject a plain Body (error 21654, "ContentSid Required"). When a text
+      // content template with one variable ({{1}}) is configured, send the message through it.
+      const contentSid = process.env.TWILIO_CONTENT_SID?.trim();
+      const text = body.slice(0, 1500);
+      const params = new URLSearchParams({
+        From: from.startsWith("whatsapp:") ? from : `whatsapp:${from}`,
+        To: `whatsapp:+${to}`,
+      });
+      if (contentSid) {
+        params.set("ContentSid", contentSid);
+        params.set("ContentVariables", JSON.stringify({ "1": text }));
+      } else {
+        params.set("Body", text);
       }
-      return { res, url };
-    };
-    // Media on some accounts is public, and Twilio answers 401 when a login is sent that does not
-    // belong to the media's account. So try with the login first, then without it.
-    let { res, url } = await fetchMedia(true);
-    if (res.status === 401 || res.status === 403) ({ res, url } = await fetchMedia(false));
-    if (!res.ok) {
-      // Details to find out why Twilio refuses: the account in the media address versus the one in the settings.
-      const short = (s?: string) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : "none");
-      const urlSid = m.mediaUrl.match(/Accounts\/(AC[0-9a-zA-Z]+)/)?.[1];
-      const detail = (await res.text().catch(() => "")).slice(0, 160);
-      throw new Error(
-        `media download failed (${res.status}) at ${url.hostname}; media account ${short(urlSid)}, configured account ${short(sid)}; ${detail}`
-      );
-    }
-    const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
-    return { bytes: await res.arrayBuffer(), mimeType };
-  },
-};
+      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+        method: "POST",
+        headers: { Authorization: basic(sid, token), "Content-Type": "application/x-www-form-urlencoded" },
+        body: params,
+      });
+      if (!res.ok) console.error("Twilio send failed", res.status, (await res.text().catch(() => "")).slice(0, 300));
+    },
+
+    // Twilio has no read receipts for WhatsApp.
+    async markRead() {},
+
+    async downloadAudio(m) {
+      if (!m.mediaUrl) throw new Error("no media url");
+      // The media address names the account that owns the file; use that account for the login.
+      const urlSid = m.mediaUrl.match(/Accounts\/(AC[0-9a-zA-Z]{32})/)?.[1];
+      const { sid, token } = creds(urlSid || accountSid);
+      // Twilio answers with a redirect to a CDN address. Send the login to Twilio-owned hosts only,
+      // and follow redirects by hand because fetch drops the login when the host changes.
+      const isTwilioHost = (h: string) => h.endsWith("twilio.com") || h.endsWith("twiliocdn.com");
+      const fetchMedia = async (withLogin: boolean) => {
+        let url = new URL(m.mediaUrl as string);
+        const headers = (u: URL): Record<string, string> =>
+          withLogin && isTwilioHost(u.hostname) ? { Authorization: basic(sid, token) } : {};
+        let res = await fetch(url, { headers: headers(url), redirect: "manual" });
+        for (let hop = 0; hop < 4 && res.status >= 300 && res.status < 400; hop++) {
+          const next = res.headers.get("location");
+          if (!next) break;
+          url = new URL(next, url);
+          res = await fetch(url, { headers: headers(url), redirect: "manual" });
+        }
+        return { res, url };
+      };
+      // Media on some accounts is public, so if the login is refused, try once without it.
+      let { res, url } = await fetchMedia(true);
+      if (res.status === 401 || res.status === 403) ({ res, url } = await fetchMedia(false));
+      if (!res.ok) {
+        const short = (s?: string) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : "none");
+        const detail = (await res.text().catch(() => "")).slice(0, 160);
+        throw new Error(
+          `media download failed (${res.status}) at ${url.hostname}; media account ${short(urlSid)}, used account ${short(sid)}; ${detail}`
+        );
+      }
+      const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
+      return { bytes: await res.arrayBuffer(), mimeType };
+    },
+  };
+}
+
+export const twilioTransport: WaTransport = makeTwilioTransport();
