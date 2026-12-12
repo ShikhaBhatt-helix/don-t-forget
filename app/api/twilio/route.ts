@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { appUrl, handleWaMessage } from "@/lib/wa-flow";
-import { parseTwilioForm, twilioTransport, verifyTwilioSignature } from "@/lib/twilio";
+import { makeTwilioTransport, parseTwilioForm, verifyTwilioSignature } from "@/lib/twilio";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -26,10 +26,12 @@ export async function POST(req: Request) {
 
   const message = parseTwilioForm(params);
   if (message) {
+    // Replies and downloads are signed as the account that received this message.
+    const transport = makeTwilioTransport(params.AccountSid);
     // Answer Twilio straight away and do the AI work afterwards.
     after(async () => {
       try {
-        await handleWaMessage(message, twilioTransport);
+        await handleWaMessage(message, transport);
       } catch (e) {
         console.error("twilio message failed", e);
       }
