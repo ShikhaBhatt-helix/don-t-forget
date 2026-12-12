@@ -402,3 +402,17 @@ input[type="time"]::-webkit-calendar-picker-indicator { cursor: pointer; }
   border: 0; background: transparent; opacity: 0; cursor: pointer; font-size: 16px;
 }
 @media (hover: hover) { .date-field:hover { background: var(--brand-soft); } }
+
+/* Link WhatsApp */
+a.btn { text-decoration: none; }
+.btn.block, a.btn.block { display: flex; width: 100%; box-sizing: border-box; }
+.code-box {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.6rem; letter-spacing: 0.18em; font-weight: 700;
+  text-align: center; padding: 14px 10px; margin: 10px 0;
+  border: 1px dashed var(--brand); border-radius: 14px; color: var(--brand);
+  user-select: all;
+}
+.step { text-align: left; margin: 14px 0 0; }
+.step b { display: block; margin-bottom: 4px; }
+.wa-wait { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 12px 0 4px; }
