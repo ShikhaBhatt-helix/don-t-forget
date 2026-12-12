@@ -1,0 +1,85 @@
+// Twilio WhatsApp adapter: webhook signature check, inbound parsing, sending and voice-note download.
+// Pure helpers plus fetch calls; no database access, so it is unit-tested.
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { WaInbound, WaTransport } from "./whatsapp.ts";
+
+/** Twilio signs the exact webhook URL plus every form field (sorted by name) with HMAC-SHA1. */
+export function twilioSignature(url: string, params: Record<string, string>, authToken: string): string {
+  const data = Object.keys(params)
+    .sort()
+    .reduce((acc, key) => acc + key + params[key], url);
+  return createHmac("sha1", authToken).update(data).digest("base64");
+}
+
+export function verifyTwilioSignature(
+  url: string,
+  params: Record<string, string>,
+  header: string | null,
+  authToken: string
+): boolean {
+  if (!header || !authToken) return false;
+  const expected = Buffer.from(twilioSignature(url, params, authToken));
+  const got = Buffer.from(header);
+  return expected.length === got.length && timingSafeEqual(expected, got);
+}
+
+/** Turns Twilio's form fields into the same shape used for Meta messages. */
+export function parseTwilioForm(params: Record<string, string>): WaInbound | null {
+  const id = params.MessageSid || params.SmsMessageSid || "";
+  const from = (params.From || "").replace(/^whatsapp:/, "").replace(/\D/g, "");
+  if (!id || !from) return null;
+
+  const numMedia = Number.parseInt(params.NumMedia || "0", 10) || 0;
+  if (numMedia > 0) {
+    const mediaType = params.MediaContentType0 || "";
+    const kind = mediaType.split("/")[0] || "media";
+    const item: WaInbound = { id, from, type: kind === "audio" ? "audio" : kind };
+    if (kind === "audio" && params.MediaUrl0) {
+      item.mediaUrl = params.MediaUrl0;
+      item.mediaType = mediaType;
+    }
+    return item;
+  }
+  return { id, from, type: "text", text: params.Body ?? "" };
+}
+
+function creds(): { sid: string; token: string } {
+  const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
+  const token = process.env.TWILIO_AUTH_TOKEN?.trim();
+  if (!sid || !token) throw new Error("TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN are not set");
+  return { sid, token };
+}
+
+function basic(sid: string, token: string): string {
+  return `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
+}
+
+export const twilioTransport: WaTransport = {
+  async sendText(to, body) {
+    const { sid, token } = creds();
+    const from = process.env.TWILIO_WHATSAPP_FROM?.trim();
+    if (!from) throw new Error("TWILIO_WHATSAPP_FROM is not set");
+    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+      method: "POST",
+      headers: { Authorization: basic(sid, token), "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        From: from.startsWith("whatsapp:") ? from : `whatsapp:${from}`,
+        To: `whatsapp:+${to}`,
+        Body: body.slice(0, 1500),
+      }),
+    });
+    if (!res.ok) console.error("Twilio send failed", res.status, (await res.text().catch(() => "")).slice(0, 300));
+  },
+
+  // Twilio has no read receipts for WhatsApp.
+  async markRead() {},
+
+  async downloadAudio(m) {
+    if (!m.mediaUrl) throw new Error("no media url");
+    const { sid, token } = creds();
+    const res = await fetch(m.mediaUrl, { headers: { Authorization: basic(sid, token) } });
+    if (!res.ok) throw new Error(`media download failed (${res.status})`);
+    const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
+    return { bytes: await res.arrayBuffer(), mimeType };
+  },
+};
