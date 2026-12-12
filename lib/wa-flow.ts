@@ -96,8 +96,6 @@ export async function createLinkCode(deviceId: string): Promise<{ code: string; 
  * already messaged the app on its own, its tasks are merged into the browser's account.
  */
 async function completeLink(code: string, waId: string): Promise<"ok" | "invalid"> {
-    await supabase.from("devices").update({ link_code: null, link_code_exp: null }).eq("id", dev.id);
-  return "ok";
   const supabase = db();
   const { data: dev, error } = await supabase
     .from("devices")
@@ -122,6 +120,12 @@ async function completeLink(code: string, waId: string): Promise<"ok" | "invalid
   }
 
   await supabase.from("devices").update({ link_code: null, link_code_exp: null }).eq("id", dev.id);
+  await notify(
+    dev.id as string,
+    "WhatsApp linked",
+    "Forward a text to the WhatsApp chat and it shows up here.",
+    "/"
+  );
   return "ok";
 }
 
