@@ -132,6 +132,9 @@ export async function handleWaMessage(m: WaInbound, t: WaTransport = metaTranspo
   await t.markRead(m.id);
 
   try {
+    // The Twilio sandbox join message ("join word-word") is not a task, so ignore it.
+    if (m.type === "text" && /^\s*join[\s-]+[a-z0-9]+(-[a-z0-9]+)*\s*$/i.test(m.text ?? "")) return;
+
     // "Link K7M2QX" connects this WhatsApp number to the browser that showed the code.
     if (m.type === "text") {
       const code = parseLinkCode(m.text);
