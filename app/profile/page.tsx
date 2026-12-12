@@ -66,7 +66,7 @@ export default function ProfilePage() {
           {wa.linked ? (
             <>
               <p className="muted small">
-                Linked to {wa.masked}. Forward any text or voice note to {wa.number} and it shows up here.
+                Linked to {wa.masked}. Forward any text message to {wa.number} and it shows up here. For voice notes, record them in the app.
               </p>
               <button className="block" style={{ marginTop: 10 }} onClick={unlink}>
                 Unlink WhatsApp
@@ -75,7 +75,7 @@ export default function ProfilePage() {
           ) : (
             <>
               <p className="muted small">
-                Link your WhatsApp to forward text and voice notes to {wa.number}. Works on iPhone and Android.
+                Link your WhatsApp to forward text messages to {wa.number}. For voice notes, record them in the app. Works on iPhone and Android.
               </p>
               <div style={{ marginTop: 10 }}>
                 <LinkWhatsApp className="primary block" onLinked={loadWa} />
