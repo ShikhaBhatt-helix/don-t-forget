@@ -90,14 +90,23 @@ export const twilioTransport: WaTransport = {
     // Twilio answers with a redirect to a CDN address. Send the login to Twilio-owned hosts only,
     // and follow redirects by hand because fetch drops the login when the host changes.
     const isTwilioHost = (h: string) => h.endsWith("twilio.com") || h.endsWith("twiliocdn.com");
-    let url = new URL(m.mediaUrl);
-    let res = await fetch(url, { headers: { Authorization: basic(sid, token) }, redirect: "manual" });
-    for (let hop = 0; hop < 4 && res.status >= 300 && res.status < 400; hop++) {
-      const next = res.headers.get("location");
-      if (!next) break;
-      url = new URL(next, url);
-      res = await fetch(url, { headers: isTwilioHost(url.hostname) ? { Authorization: basic(sid, token) } : {}, redirect: "manual" });
-    }
+    const fetchMedia = async (withLogin: boolean) => {
+      let url = new URL(m.mediaUrl as string);
+      const headers = (u: URL): Record<string, string> =>
+        withLogin && isTwilioHost(u.hostname) ? { Authorization: basic(sid, token) } : {};
+      let res = await fetch(url, { headers: headers(url), redirect: "manual" });
+      for (let hop = 0; hop < 4 && res.status >= 300 && res.status < 400; hop++) {
+        const next = res.headers.get("location");
+        if (!next) break;
+        url = new URL(next, url);
+        res = await fetch(url, { headers: headers(url), redirect: "manual" });
+      }
+      return { res, url };
+    };
+    // Media on some accounts is public, and Twilio answers 401 when a login is sent that does not
+    // belong to the media's account. So try with the login first, then without it.
+    let { res, url } = await fetchMedia(true);
+    if (res.status === 401 || res.status === 403) ({ res, url } = await fetchMedia(false));
     if (!res.ok) throw new Error(`media download failed (${res.status}) at ${url.hostname}`);
     const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
     return { bytes: await res.arrayBuffer(), mimeType };
