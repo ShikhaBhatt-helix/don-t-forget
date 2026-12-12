@@ -1,8 +1,9 @@
 import { db, ensureDevice, freeTierStatus } from "./db.ts";
 import { audioMimeType, processMessage, UserFacingError } from "./gemini.ts";
+import type { ParsedMessage } from "./normalize.ts";
 
 export type IncomingResult =
-  | { kind: "draft"; id: string }
+  | { kind: "draft"; id: string; parsed: ParsedMessage }
   | { kind: "limit" }
   | { kind: "error"; message: string };
 
@@ -14,6 +15,8 @@ export async function handleIncoming(args: {
   tz?: string | null;
   text?: string;
   audio?: AudioInput;
+  /** Set for messages that arrive through WhatsApp, so the same message is never processed twice. */
+  waMessageId?: string;
 }): Promise<IncomingResult> {
   const text = (args.text ?? "").trim();
   if (!text && !args.audio) return { kind: "error", message: "Nothing was shared. Share a message or a voice note." };
@@ -49,16 +52,19 @@ export async function handleIncoming(args: {
         language: parsed.language,
         parsed,
         status: "pending",
+        ...(args.waMessageId ? { wa_message_id: args.waMessageId } : {}),
       })
       .select("id")
       .single();
     if (error) throw error;
 
+    // Count the message once it has been processed, so failures do not use up the free quota.
     await supabase
       .from("devices")
       .update({ messages_used: device.messages_used + 1, last_message_at: new Date().toISOString() })
       .eq("id", device.id);
-    return { kind: "draft", id: data.id };
+
+    return { kind: "draft", id: data.id, parsed };
   } catch (e) {
     if (e instanceof UserFacingError) return { kind: "error", message: e.message };
     console.error("handleIncoming failed", e);
