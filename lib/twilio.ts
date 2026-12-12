@@ -87,16 +87,18 @@ export const twilioTransport: WaTransport = {
   async downloadAudio(m) {
     if (!m.mediaUrl) throw new Error("no media url");
     const { sid, token } = creds();
-    // Twilio answers with a redirect to a CDN address. Send the login only to Twilio, and follow the redirect without it.
-    let res = await fetch(m.mediaUrl, { headers: { Authorization: basic(sid, token) }, redirect: "manual" });
-    for (let hop = 0; hop < 3 && res.status >= 300 && res.status < 400; hop++) {
+    // Twilio answers with a redirect to a CDN address. Send the login to Twilio-owned hosts only,
+    // and follow redirects by hand because fetch drops the login when the host changes.
+    const isTwilioHost = (h: string) => h.endsWith("twilio.com") || h.endsWith("twiliocdn.com");
+    let url = new URL(m.mediaUrl);
+    let res = await fetch(url, { headers: { Authorization: basic(sid, token) }, redirect: "manual" });
+    for (let hop = 0; hop < 4 && res.status >= 300 && res.status < 400; hop++) {
       const next = res.headers.get("location");
       if (!next) break;
-      const target = new URL(next, m.mediaUrl);
-      const toTwilio = target.hostname.endsWith("twilio.com");
-      res = await fetch(target, { headers: toTwilio ? { Authorization: basic(sid, token) } : {}, redirect: "manual" });
+      url = new URL(next, url);
+      res = await fetch(url, { headers: isTwilioHost(url.hostname) ? { Authorization: basic(sid, token) } : {}, redirect: "manual" });
     }
-    if (!res.ok) throw new Error(`media download failed (${res.status})`);
+    if (!res.ok) throw new Error(`media download failed (${res.status}) at ${url.hostname}`);
     const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
     return { bytes: await res.arrayBuffer(), mimeType };
   },
