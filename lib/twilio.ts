@@ -60,6 +60,13 @@ function basic(sid: string, token: string): string {
   return `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
 }
 
+/** Short, readable piece of a Twilio error body (code and message), for logs. */
+function brief(body: string): string {
+  const code = body.match(/<Code>(\d+)<\/Code>/)?.[1] ?? body.match(/"code":\s*(\d+)/)?.[1];
+  const msg = body.match(/<Message>([^<]*)<\/Message>/)?.[1] ?? body.match(/"message":\s*"([^"]*)"/)?.[1];
+  return code || msg ? `${code ?? "?"} ${msg ?? ""}`.trim() : body.replace(/\s+/g, " ").slice(0, 120);
+}
+
 /** A transport that signs API calls with the account that received the message (falls back to the env setting). */
 export function makeTwilioTransport(accountSid?: string): WaTransport {
   return {
@@ -113,14 +120,20 @@ export function makeTwilioTransport(accountSid?: string): WaTransport {
         }
         return { res, url };
       };
-      // Media on some accounts is public, so if the login is refused, try once without it.
-      let { res, url } = await fetchMedia(true);
-      if (res.status === 401 || res.status === 403) ({ res, url } = await fetchMedia(false));
+
+      // First try with the login. Media on some accounts is public, so if that is refused, try without.
+      const first = await fetchMedia(true);
+      let { res, url } = first;
+      let firstNote = "";
+      if (res.status === 401 || res.status === 403) {
+        firstNote = `with login ${res.status} ${brief(await res.text().catch(() => ""))}`;
+        ({ res, url } = await fetchMedia(false));
+      }
       if (!res.ok) {
         const short = (s?: string) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : "none");
-        const detail = (await res.text().catch(() => "")).slice(0, 160);
+        const second = `${firstNote ? "no login " : ""}${res.status} ${brief(await res.text().catch(() => ""))}`;
         throw new Error(
-          `media download failed (${res.status}) at ${url.hostname}; media account ${short(urlSid)}, used account ${short(sid)}; ${detail}`
+          `media download failed at ${url.hostname}; media account ${short(urlSid)}, used account ${short(sid)}, token length ${token.length}; ${firstNote ? `${firstNote}; ` : ""}${second}`
         );
       }
       const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
