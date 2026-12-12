@@ -179,7 +179,7 @@ export default function LinkWhatsApp({
                 <div className="sheet-icon" aria-hidden="true">💬</div>
                 <h2>Link WhatsApp{betaPill}</h2>
                 <p className="muted">
-                  Beta: forwarding text messages works now. Voice notes are coming soon. Works on iPhone and Android.
+                  Beta: forward text messages here. For voice notes, record them in the app. Works on iPhone and Android.
                 </p>
 
                 <div className="step">
