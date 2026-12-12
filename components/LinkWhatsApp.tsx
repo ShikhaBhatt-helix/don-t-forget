@@ -7,6 +7,42 @@ type Status = { available: boolean; linked: boolean; masked: string | null; numb
 type LinkInfo = { code: string; expiresAt: string; number: string; linkUrl: string; joinUrl: string | null };
 type PushState = "idle" | "busy" | "on" | "error";
 
+const CACHE_KEY = "df_wa_status";
+
+function readCache(): Status | null {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    return raw ? (JSON.parse(raw) as Status) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(s: Status) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(s));
+  } catch {
+    /* ignore */
+  }
+}
+
+const betaPill = (
+  <span
+    style={{
+      marginLeft: 8,
+      padding: "2px 8px",
+      borderRadius: 999,
+      fontSize: "0.7rem",
+      fontWeight: 600,
+      verticalAlign: "middle",
+      border: "1px solid var(--brand)",
+      color: "var(--brand)",
+    }}
+  >
+    Beta
+  </span>
+);
+
 // Button + sheet that links this browser to a WhatsApp number. Renders nothing when linking is
 // not set up on the server or the device is already linked. The sheet also asks to turn on
 // notifications, because that is how the app says "message added" after something is forwarded.
@@ -30,8 +66,14 @@ export default function LinkWhatsApp({
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
+    // Show the last known state straight away, then refresh it, so the button does not pop in late.
+    const cached = readCache();
+    if (cached) setStatus(cached);
     api<Status>("/api/wa/status").then((r) => {
-      if (r.ok) setStatus(r.data);
+      if (r.ok) {
+        setStatus(r.data);
+        writeCache(r.data);
+      }
     });
   }, []);
 
@@ -83,6 +125,7 @@ export default function LinkWhatsApp({
       if (s.ok && s.data.linked) {
         stop();
         setStatus(s.data);
+        writeCache(s.data);
         setLinked(true);
       }
     }, 3000);
@@ -101,6 +144,7 @@ export default function LinkWhatsApp({
     <>
       <button className={className} onClick={begin} disabled={busy}>
         {busy ? "Please wait…" : label}
+        {!busy && betaPill}
       </button>
 
       {open && (
@@ -111,7 +155,7 @@ export default function LinkWhatsApp({
                 <div className="sheet-icon" aria-hidden="true">✅</div>
                 <h2>WhatsApp linked</h2>
                 <p className="muted">
-                  Forward any text or voice note to {status.number ?? "our number"} on WhatsApp. You will get a notification here when it is added.
+                  Forward a text message to {status.number ?? "our number"} on WhatsApp. You will get a notification here when it is added.
                 </p>
                 {push !== "on" && (
                   <p className="muted small" style={{ marginTop: 8 }}>
@@ -133,13 +177,15 @@ export default function LinkWhatsApp({
             ) : (
               <>
                 <div className="sheet-icon" aria-hidden="true">💬</div>
-                <h2>Link WhatsApp</h2>
-                <p className="muted">Works on iPhone and Android. Open WhatsApp and send one message.</p>
+                <h2>Link WhatsApp{betaPill}</h2>
+                <p className="muted">
+                  Beta: forwarding text messages works now. Voice notes are coming soon. Works on iPhone and Android.
+                </p>
 
                 <div className="step">
                   <b>Turn on notifications</b>
                   <p className="muted small" style={{ margin: "0 0 8px" }}>
-                    We tell you here when a forwarded message or voice note is added.
+                    We tell you here when a forwarded message is added.
                   </p>
                   {push === "on" ? (
                     <p className="small" style={{ color: "var(--brand)" }}>✓ Notifications are on</p>
