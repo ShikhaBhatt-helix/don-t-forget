@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { db, ensureDevice } from "./db.ts";
 import { handleIncoming } from "./messages.ts";
+import { sendToDevice } from "./push.ts";
 import { DEFAULT_TZ } from "./time.ts";
 import { LINK_CODE_TTL_MS, makeLinkCode, parseLinkCode } from "./wa-code.ts";
 import {
@@ -39,6 +40,15 @@ export function linkSecret(): string {
     process.env.LINK_SECRET?.trim() || process.env.WHATSAPP_APP_SECRET?.trim() || process.env.TWILIO_AUTH_TOKEN?.trim();
   if (!s) throw new Error("LINK_SECRET is not set");
   return s;
+}
+
+/** Push notification to the person's installed app. Never throws, so a push problem cannot stop a message. */
+async function notify(deviceId: string, title: string, body: string, url: string): Promise<void> {
+  try {
+    await sendToDevice(deviceId, { title, body: body.slice(0, 160), url });
+  } catch (e) {
+    console.error("push notify failed", e);
+  }
 }
 
 /** One device per WhatsApp number. Created the first time a number messages the app. */
@@ -160,10 +170,13 @@ export async function handleWaMessage(m: WaInbound, t: WaTransport = metaTranspo
       return;
     }
 
+    const deviceId = await deviceIdForWaId(m.from);
+
     let audio: { bytes: ArrayBuffer; name: string; type: string } | undefined;
     if (m.type === "audio") {
       if (!m.mediaId && !m.mediaUrl) {
         await t.sendText(m.from, "I could not open that voice note. Please forward it again.");
+        await notify(deviceId, "Voice note not added", "I could not open that voice note. Please forward it again.", "/");
         return;
       }
       try {
@@ -173,19 +186,29 @@ export async function handleWaMessage(m: WaInbound, t: WaTransport = metaTranspo
       } catch (e) {
         console.error("WhatsApp media download failed", e);
         await t.sendText(m.from, "I could not download that voice note. Please forward it again.");
+        await notify(deviceId, "Voice note not added", "I could not download that voice note. Please forward it again.", "/");
         return;
       }
     }
 
-    const deviceId = await deviceIdForWaId(m.from);
     const result = await handleIncoming({ deviceId, text: m.text, audio, waMessageId: m.id });
 
     if (result.kind === "draft") {
+      // Push notification in the app, so it works even when WhatsApp replies are not available.
+      const first = result.parsed.tasks[0]?.title;
+      await notify(
+        deviceId,
+        result.parsed.is_actionable ? "Task ready to review" : "Message saved as a draft",
+        first || result.parsed.summary || "Tap to review and save it.",
+        `/draft/${result.id}`
+      );
       const link = `${appUrl()}/w/${signLinkToken(deviceId, result.id, linkSecret())}`;
       await t.sendText(m.from, buildReply(result.parsed, link));
     } else if (result.kind === "limit") {
+      await notify(deviceId, "Message not added", "You have used your free messages.", "/limit");
       await t.sendText(m.from, `You have used your free messages. See your options: ${appUrl()}/limit`);
     } else {
+      await notify(deviceId, "Message not added", result.message, "/");
       await t.sendText(m.from, result.message);
     }
   } catch (e) {
