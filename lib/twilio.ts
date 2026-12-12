@@ -107,7 +107,15 @@ export const twilioTransport: WaTransport = {
     // belong to the media's account. So try with the login first, then without it.
     let { res, url } = await fetchMedia(true);
     if (res.status === 401 || res.status === 403) ({ res, url } = await fetchMedia(false));
-    if (!res.ok) throw new Error(`media download failed (${res.status}) at ${url.hostname}`);
+    if (!res.ok) {
+      // Details to find out why Twilio refuses: the account in the media address versus the one in the settings.
+      const short = (s?: string) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : "none");
+      const urlSid = m.mediaUrl.match(/Accounts\/(AC[0-9a-zA-Z]+)/)?.[1];
+      const detail = (await res.text().catch(() => "")).slice(0, 160);
+      throw new Error(
+        `media download failed (${res.status}) at ${url.hostname}; media account ${short(urlSid)}, configured account ${short(sid)}; ${detail}`
+      );
+    }
     const mimeType = m.mediaType || res.headers.get("content-type") || "audio/ogg";
     return { bytes: await res.arrayBuffer(), mimeType };
   },
