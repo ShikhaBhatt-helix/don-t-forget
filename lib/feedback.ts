@@ -18,3 +18,30 @@ export function decideSuccessFeedback(previousSaves: number, alreadySent: boolea
   const count = Math.max(0, Math.floor(previousSaves) || 0) + 1;
   return { count, ask: !alreadySent && isFibonacci(count) };
 }
+
+// ---- Owner alert text (pure, so it is unit-tested) ----
+
+export type FeedbackInfo = {
+  kind: string;
+  rating: number | null;
+  tags: string[];
+  comment: string | null;
+  excerpt: string | null;
+};
+
+const KIND_LABEL: Record<string, string> = {
+  saved: "Saved a task",
+  discarded_task: "Discarded a task",
+  discarded_info: "Discarded a message",
+};
+
+/** One short text for a phone: what happened, the rating, tags, the comment and the message it was about. */
+export function formatFeedbackAlert(f: FeedbackInfo): string {
+  const parts: string[] = [KIND_LABEL[f.kind] ?? f.kind];
+  if (f.rating !== null) parts.push(`${f.rating}/5`);
+  if (f.tags.length) parts.push(f.tags.join(", "));
+  let text = `Don't Forget feedback: ${parts.join(" · ")}`;
+  if (f.comment) text += `\n"${f.comment.replace(/\s+/g, " ").slice(0, 300)}"`;
+  if (f.excerpt) text += `\nAbout: ${f.excerpt.replace(/\s+/g, " ").slice(0, 120)}`;
+  return text.slice(0, 600);
+}
