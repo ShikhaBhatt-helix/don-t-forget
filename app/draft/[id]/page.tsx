@@ -4,7 +4,8 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, enablePush, fmtTime, sendJson } from "@/lib/client";
-import { addDays, formatDateLabel, relativeDayLabel, zonedToUtc } from "@/lib/time";
+import { formatDateLabel, relativeDayLabel } from "@/lib/time";
+import { customReminderProblem, reminderOptions } from "@/lib/reminders";
 import FeedbackSheet, { shouldAskSuccessFeedback, type FeedbackKind } from "@/components/FeedbackSheet";
 import DateField from "@/components/DateField";
 
@@ -40,7 +41,8 @@ type EditTask = {
   check: ServerTask["check"];
   evening: boolean;
   morning: boolean;
-  hour: boolean;
+  /** null = automatic: on when the same-day reminder does not fit before the due time. */
+  hour: boolean | null;
   custom: Custom[];
 };
 
@@ -73,6 +75,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   const [editingTime, setEditingTime] = useState<number | null>(null);
   const [customOpen, setCustomOpen] = useState<number | null>(null);
   const [customValue, setCustomValue] = useState("");
+  const [customError, setCustomError] = useState<string | null>(null);
   const [showPushAsk, setShowPushAsk] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFail, setPushFail] = useState<string | null>(null);
@@ -95,7 +98,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
           check: t.check,
           evening: d.settings.evening_before,
           morning: true,
-          hour: false,
+          hour: null,
           custom: [],
         }))
       );
@@ -127,11 +130,8 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
     const ok = await post({
       action: "save",
       tasks: tasks.map((t) => {
-        // Only send reminders the user can actually see as "on" (past ones are shown as disabled).
-        const eveningOk = !!t.due_date && !passed(addDays(t.due_date, -1), draft?.settings.evening_time ?? "18:00");
-        const morningOk = !!t.due_date && !passed(t.due_date, draft?.settings.morning_time ?? "09:00");
-        const hourOk =
-          !!t.due_date && !!t.due_time && zonedToUtc(t.due_date, t.due_time, tz).getTime() - 60 * 60 * 1000 > Date.now();
+        // Only send reminders the person can see as available (past ones and ones after the due time are hidden).
+        const o = optionsFor(t);
         return {
           title: t.title,
           due_date: t.due_date,
@@ -139,9 +139,9 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
           subtasks: [],
           date_check: null,
           reminders: {
-            evening_before: t.evening && eveningOk,
-            morning: t.morning && morningOk,
-            hour_before: t.hour && hourOk,
+            evening_before: t.evening && !!o.evening,
+            morning: t.morning && !!o.morning,
+            hour_before: hourOn(t, o),
             custom: t.custom,
           },
         };
@@ -150,10 +150,22 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
     if (ok) afterAction("saved");
   }
 
-  // After a save, feedback follows the Fibonacci schedule (and stops once sent). After a discard it is always asked.
+  // After a save the task list opens straight away. The feedback question (Fibonacci schedule) is shown there.
+  // After a discard it is always asked, here.
   function afterAction(kind: FeedbackKind) {
-    if (kind !== "saved" || shouldAskSuccessFeedback()) setFeedback(kind);
-    else router.push("/");
+    if (kind === "saved") {
+      try {
+        sessionStorage.setItem(
+          "df_saved_flash",
+          shouldAskSuccessFeedback() ? JSON.stringify({ kind: "saved", excerpt: source.slice(0, 300) }) : "1"
+        );
+      } catch {
+        /* ignore */
+      }
+      router.push("/");
+      return;
+    }
+    setFeedback(kind);
   }
 
   // Reminders permission is asked here, the first time someone saves a task.
@@ -201,7 +213,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
         check: null,
         evening: draft?.settings.evening_before ?? true,
         morning: true,
-        hour: false,
+        hour: null,
         custom: [],
       },
     ]);
@@ -212,9 +224,19 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
     const [date, time] = customValue.split("T");
     if (!date || !time) return;
     const t = tasks[i];
+    const problem = customReminderProblem({ date, time: time.slice(0, 5), tz, due_date: t.due_date, due_time: t.due_time });
+    if (problem === "past") {
+      setCustomError("That time has already passed. Pick a later time.");
+      return;
+    }
+    if (problem === "after_due") {
+      setCustomError("Pick a time before the task is due.");
+      return;
+    }
     if (!t.custom.some((c) => c.date === date && c.time === time.slice(0, 5))) {
       update(i, { custom: [...t.custom, { date, time: time.slice(0, 5) }] });
     }
+    setCustomError(null);
     setCustomValue("");
     setCustomOpen(null);
   }
@@ -222,9 +244,14 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   const today = draft?.today ?? "";
   const tz = draft?.tz ?? "Asia/Kolkata";
 
-  /** True when a reminder at this local date and time is already in the past. */
-  function passed(date: string, time: string): boolean {
-    return zonedToUtc(date, time, tz).getTime() <= Date.now() + 30 * 1000;
+  /** Reminders that make sense for a task: not in the past, none after the due time, same-day at least 1 hour before. */
+  function optionsFor(t: EditTask) {
+    return reminderOptions({ due_date: t.due_date, due_time: t.due_time, tz, settings: draft?.settings });
+  }
+
+  /** "1 hour before" is on by default when the same-day reminder cannot be offered. */
+  function hourOn(t: EditTask, o: ReturnType<typeof optionsFor>): boolean {
+    return !!o.hour && (t.hour ?? !o.morning);
   }
 
   if (error && !draft) {
@@ -236,8 +263,6 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
     );
   }
   if (!draft) return <p className="muted">Opening your message…</p>;
-    const eveningTime = draft.settings.evening_time;
-  const morningTime = draft.settings.morning_time;
 
   return (
     <>
@@ -277,14 +302,9 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
       {(isTask || askReminder) &&
         tasks.map((t, i) => {
           const choice = t.check;
-          const eveningDate = t.due_date ? addDays(t.due_date, -1) : null;
-          const hourBefore =
-            t.due_date && t.due_time
-              ? new Date(zonedToUtc(t.due_date, t.due_time, tz).getTime() - 60 * 60 * 1000)
-              : null;
-          const hourLabel = hourBefore
-            ? new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(hourBefore)
-            : "";
+          const o = optionsFor(t);
+          const hourChecked = hourOn(t, o);
+          const noneAvailable = !!t.due_date && !o.evening && !o.morning && !o.hour;
 
           return (
             <div key={i} className="card stack">
@@ -364,35 +384,29 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
               <div>
                 <div className="eyebrow" style={{ marginBottom: 8 }}>Remind me (optional)</div>
                 <div className="rems">
-                  {eveningDate ? (
+                  {!t.due_date && <p className="muted small" style={{ margin: 0 }}>Pick a due date to see reminder options.</p>}
+                  {o.evening && (
                     <RemRow
-                      on={t.evening && !passed(eveningDate, eveningTime)}
-                      disabled={passed(eveningDate, eveningTime)}
+                      on={t.evening}
                       title="A day before"
-                      sub={`${formatDateLabel(eveningDate)}, ${fmtTime(eveningTime)}${passed(eveningDate, eveningTime) ? " · already passed" : ""}`}
+                      sub={`${formatDateLabel(o.evening.date)}, ${fmtTime(o.evening.time)}`}
                       onToggle={() => update(i, { evening: !t.evening })}
                     />
-                  ) : (
-                    <RemRow on={false} disabled title="A day before" sub={`${fmtTime(eveningTime)} · needs a due date`} onToggle={() => {}} />
                   )}
-                  {t.due_date ? (
+                  {o.morning && (
                     <RemRow
-                      on={t.morning && !passed(t.due_date, morningTime)}
-                      disabled={passed(t.due_date, morningTime)}
+                      on={t.morning}
                       title="Same day"
-                      sub={`${formatDateLabel(t.due_date)}, ${fmtTime(morningTime)}${passed(t.due_date, morningTime) ? " · already passed" : ""}`}
+                      sub={`${formatDateLabel(o.morning.date)}, ${fmtTime(o.morning.time)}`}
                       onToggle={() => update(i, { morning: !t.morning })}
                     />
-                  ) : (
-                    <RemRow on={false} disabled title="Same day" sub={`${fmtTime(morningTime)} · needs a due date`} onToggle={() => {}} />
                   )}
-                  {t.due_date && t.due_time && hourBefore && (
+                  {o.hour && (
                     <RemRow
-                      on={t.hour && hourBefore.getTime() > Date.now()}
-                      disabled={hourBefore.getTime() <= Date.now()}
+                      on={hourChecked}
                       title="1 hour before"
-                      sub={`${formatDateLabel(t.due_date)}, ${fmtTime(hourLabel)}`}
-                      onToggle={() => update(i, { hour: !t.hour })}
+                      sub={`${formatDateLabel(o.hour.date)}, ${fmtTime(o.hour.time)}`}
+                      onToggle={() => update(i, { hour: !hourChecked })}
                     />
                   )}
                   {t.custom.map((c, ci) => (
@@ -405,17 +419,30 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
                       removable
                     />
                   ))}
+                  {noneAvailable && t.custom.length === 0 && (
+                    <p className="muted small" style={{ margin: 0 }}>
+                      No automatic reminder fits before this time. You can add a custom time below.
+                    </p>
+                  )}
                 </div>
+                {o.morningTooLate && (
+                  <p className="muted small" style={{ margin: "8px 0 0" }}>
+                    A same-day reminder is skipped because it would be less than an hour before the due time.
+                  </p>
+                )}
 
                 {customOpen === i ? (
                   <div className="row" style={{ marginTop: 10 }}>
-                    <input type="datetime-local" value={customValue} onChange={(e) => setCustomValue(e.target.value)} />
+                    <input type="datetime-local" value={customValue} onChange={(e) => { setCustomValue(e.target.value); setCustomError(null); }} />
                     <button className="primary" disabled={!customValue} onClick={() => addCustom(i)}>Add</button>
                   </div>
                 ) : (
-                  <button className="text add-custom" onClick={() => { setCustomOpen(i); setCustomValue(""); }}>
+                  <button className="text add-custom" onClick={() => { setCustomOpen(i); setCustomValue(""); setCustomError(null); }}>
                     + Add a custom date and time
                   </button>
+                )}
+                {customError && customOpen === i && (
+                  <p className="small" style={{ color: "var(--danger)", margin: "6px 0 0" }}>{customError}</p>
                 )}
               </div>
 
