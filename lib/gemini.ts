@@ -69,7 +69,7 @@ Rules:
 - due_date as YYYY-MM-DD. Words: aaj/today = today; kal = tomorrow when talking about the future (yesterday only if clearly past); parso = day after tomorrow; agle hafte/next week = same weekday next week; is mahine/this month with no day = last day of this month; weekday names = the next occurrence. If a date has no year, use the next future occurrence.
 - Hindi in Devanagari works the same way. आज = today; कल = tomorrow for a future statement (आऊंगी, जाऊंगा, होगा, करना है) and yesterday for a past one (था, गया, आई); परसों = day after tomorrow; अगले हफ्ते = next week; सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार are Monday to Sunday (put the English name in stated_weekday). Devanagari digits ०१२३४५६७८९ are 0123456789. बजे means o'clock: सुबह 7 बजे = 07:00, दोपहर 2 बजे = 14:00, शाम 5 बजे = 17:00, रात 9 बजे = 21:00. Keep titles in Devanagari when the message is in Devanagari.
 - due_time as HH:MM in 24 hour time when a time is stated (for a range such as 10 am to 2 pm use the start). Words: subah = 09:00, dopahar = 14:00, shaam = 18:00, raat = 21:00 only if no clearer time is given and the message implies a time of day.
-- stated_weekday: if the message names a weekday AND also gives a numeric date, put the weekday name in English here; never fix a mismatch yourself.
+- stated_weekday: only if the message text itself contains a weekday name AND also gives a numeric date (never for tomorrow, today, kal or tom, and never copy today's weekday), put the weekday name in English here; never fix a mismatch yourself.
 - recurrence: only when stated (every month, har mahine, every Sunday), else null.
 - If nothing says when, due_date is null. Do not invent dates.
 Return JSON only.`;
@@ -206,7 +206,7 @@ export async function processMessage(input: {
   }
 
   const today = todayInTz(input.tz, now);
-  const parsed = normalizeParsed(raw, today);
+  const parsed = normalizeParsed(raw, today, input.text || undefined);
   if (!input.audio && !parsed.transcript) parsed.transcript = "";
 
   // Safety net for Hindi and Hinglish: if the AI found a task but left the date or time empty, read
