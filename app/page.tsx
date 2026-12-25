@@ -7,6 +7,7 @@ import { api, enablePush, fmtInstant, fmtTime, isOverdue, isStandalone, register
 import { gatePassed, passGate } from "@/lib/gate";
 import { formatDateLabel } from "@/lib/time";
 import InstallButton from "@/components/InstallButton";
+import FeedbackSheet, { type FeedbackKind } from "@/components/FeedbackSheet";
 
 type Task = {
   id: string;
@@ -32,6 +33,8 @@ type Tab = (typeof TABS)[number];
 
 // Same key as in app/welcome/page.tsx.
 const WELCOMED_KEY = "df_welcomed";
+// Set by the review screen right after a task is saved (see app/draft/[id]/page.tsx).
+const SAVED_FLASH_KEY = "df_saved_flash";
 
 function byTime(a: Task, b: Task) {
   return (a.due_time ?? "99:99").localeCompare(b.due_time ?? "99:99");
@@ -58,6 +61,8 @@ function Home() {
   const [pushBusy, setPushBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const urlError = params.get("error");
+  const [savedFlash, setSavedFlash] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: FeedbackKind; excerpt: string } | null>(null);
 
   const load = useCallback(async () => {
     const res = await api<Overview & { error?: string }>("/api/tasks");
@@ -109,6 +114,24 @@ function Home() {
     api("/api/settings", sendJson("PATCH", { tz }));
   }, [load, router]);
 
+  // Right after Save the list opens with a "Saved" note. The feedback question, when it is due, shows here too.
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      const raw = sessionStorage.getItem(SAVED_FLASH_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(SAVED_FLASH_KEY);
+      setSavedFlash(true);
+      setTab("Pending");
+      if (raw !== "1") {
+        const f = JSON.parse(raw) as { kind?: FeedbackKind; excerpt?: string };
+        if (f.kind) setFeedback({ kind: f.kind, excerpt: f.excerpt ?? "" });
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [ready]);
+
   async function toggleDone(t: Task) {
     setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x)) } : d));
     await api(`/api/tasks/${t.id}`, sendJson("PATCH", { done: !t.done }));
@@ -138,7 +161,8 @@ function Home() {
     const done = data.tasks.filter((t) => t.done);
     return { open, check, overdue, today, upcoming: groupByDate(upcoming), noDate, done };
   }, [data]);
-    function row(t: Task) {
+
+  function row(t: Task) {
     const items = (t.subtasks ?? []).map((s) => s.text).join(", ");
     const late = !!data && !t.done && isOverdue(t.due_date, data.today);
     const needsCheck = !t.due_date && !!t.date_check;
@@ -168,7 +192,7 @@ function Home() {
     );
   }
 
-  const nothingYet = data && data.tasks.length === 0 && data.pending.length === 0;
+  const nothingYet = data && data.tasks.length === 0;
 
   // Show nothing until we know whether to send this visitor to the landing page.
   if (!ready) return null;
@@ -192,8 +216,20 @@ function Home() {
         </div>
       </div>
 
+      {savedFlash && (
+        <div className="banner ok" role="status">
+          <b>Saved</b>Your task is in the list below.
+        </div>
+      )}
       {urlError && <div className="banner error">{urlError}</div>}
       {loadError && <div className="banner error">{loadError}</div>}
+
+      {data && data.pending.length > 0 && (
+        <Link href={`/draft/${data.pending[0].id}`} className="banner" style={{ display: "block" }}>
+          <b>A message is waiting for you</b>
+          {data.pending[0].summary || "Tap to review it."}
+        </Link>
+      )}
 
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
@@ -210,7 +246,7 @@ function Home() {
           <div className="empty-icon">✓</div>
           <h2>Add your first task</h2>
           <p>Tap <b>Create</b> to type or paste a message, or record a voice note.</p>
-          <p>On Android you can also share a voice note from WhatsApp: press and hold it, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.</p>
+          <p>On Android you can also share a text or voice note from WhatsApp: press and hold it, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.</p>
           <p className="small" style={{ marginTop: 14 }}>No sign-up needed.</p>
         </div>
       )}
@@ -232,19 +268,11 @@ function Home() {
           ))}
           {groups.noDate.length > 0 && <div className="section-title">No date</div>}
           {groups.noDate.map(row)}
-          {groups.open.length === 0 && data.pending.length === 0 && <div className="empty"><p>Nothing pending. Nice work.</p></div>}
-
-          {data.pending.length > 0 && <div className="section-title">Waiting for your review</div>}
-          {data.pending.map((p) => (
-            <Link key={p.id} href={`/draft/${p.id}`} className="task" style={{ display: "block" }}>
-              <div className="title">{p.summary || "Tap to review this message"}</div>
-              <div className="sub-line">Review and save</div>
-            </Link>
-          ))}
+          {groups.open.length === 0 && <div className="empty"><p>Nothing pending. Nice work.</p></div>}
         </>
       )}
 
-      {data && groups && !nothingYet && tab === "Done" && (
+      {data && groups && tab === "Done" && (
         <>
           {groups.done.length === 0 && <div className="empty"><p>Completed tasks show up here.</p></div>}
           {groups.done.map(row)}
@@ -260,6 +288,8 @@ function Home() {
         </p>
       )}
       {pushMsg && <p className="small" style={{ color: "var(--danger)", textAlign: "center" }}>{pushMsg}</p>}
+
+      {feedback && <FeedbackSheet kind={feedback.kind} excerpt={feedback.excerpt} onDone={() => setFeedback(null)} />}
     </>
   );
 }
