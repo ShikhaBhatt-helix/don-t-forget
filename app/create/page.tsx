@@ -6,6 +6,13 @@ import { api } from "@/lib/client";
 import { canRecord, MAX_RECORD_SECONDS, startRecording, type Recording } from "@/lib/recorder";
 
 type Mode = "idle" | "recording" | "working";
+type Failure = { message: string; canPlain: boolean };
+type ProcessReply = { draft_id?: string; limit?: boolean; error?: string; code?: "busy" | "timeout" | "other" };
+
+/** How long we wait for the AI before offering a retry or a plain reminder. */
+const AI_WAIT_MS = 20000;
+/** After this long, tell the person we are still working. */
+const SLOW_HINT_MS = 8000;
 
 function clock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -18,10 +25,14 @@ export default function CreatePage() {
   const [seconds, setSeconds] = useState(0);
   const [micOk, setMicOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [slow, setSlow] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const recRef = useRef<Recording | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedRef = useRef(0);
+  // The last thing we tried to read, so "Try again" sends the same message or voice note.
+  const lastRef = useRef<{ text: string; file: File | null } | null>(null);
 
   useEffect(() => {
     setMicOk(canRecord());
@@ -31,29 +42,94 @@ export default function CreatePage() {
     };
   }, []);
 
+  function tz(): string {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+
   async function submit(file?: File | null) {
     setError(null);
+    setFailure(null);
     if (!file && !text.trim()) {
       setError("Type or paste a message, or record a voice note first.");
       return;
     }
+    lastRef.current = { text: text.trim(), file: file ?? null };
+    await run();
+  }
+
+  /** Sends the last message to the AI, giving up after 20 seconds. */
+  async function run() {
+    const last = lastRef.current;
+    if (!last) return;
+    setError(null);
+    setFailure(null);
     setMode("working");
+    setSlow(false);
+
     const form = new FormData();
-    if (text.trim()) form.set("text", text.trim());
-    if (file) form.set("audio", file);
-    form.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone);
-    const res = await api<{ draft_id?: string; limit?: boolean; error?: string }>("/api/process", { method: "POST", body: form });
-    if (res.ok && res.data.draft_id) {
+    if (last.text) form.set("text", last.text);
+    if (last.file) form.set("audio", last.file);
+    form.set("tz", tz());
+
+    const canPlain = !last.file && !!last.text;
+    const ctrl = new AbortController();
+    const giveUp = setTimeout(() => ctrl.abort(), AI_WAIT_MS);
+    const slowHint = setTimeout(() => setSlow(true), SLOW_HINT_MS);
+    let res: { ok: boolean; status: number; data: ProcessReply | null };
+    try {
+      res = await api<ProcessReply>("/api/process", { method: "POST", body: form, signal: ctrl.signal });
+    } catch {
+      setMode("idle");
+      setFailure({
+        message: ctrl.signal.aborted ? "This is taking longer than usual." : "Could not reach the server. Check your connection.",
+        canPlain,
+      });
+      return;
+    } finally {
+      clearTimeout(giveUp);
+      clearTimeout(slowHint);
+      setSlow(false);
+    }
+
+    if (res.ok && res.data?.draft_id) {
       router.push(`/draft/${res.data.draft_id}`);
       return;
     }
     setMode("idle");
-    if (res.data?.limit) router.push("/limit");
-    else setError(res.data?.error ?? "Something went wrong. Please try again.");
+    if (res.data?.limit) {
+      router.push("/limit");
+      return;
+    }
+    // Busy or too slow: a retry usually works, and the person can still keep their own words.
+    if (res.data?.code === "busy" || res.data?.code === "timeout") {
+      setFailure({ message: res.data.error ?? "The AI service is busy right now.", canPlain });
+      return;
+    }
+    setError(res.data?.error ?? "Something went wrong. Please try again.");
+  }
+
+  /** Keeps the person's own words as the task (no AI) and opens the review screen to pick a date. */
+  async function savePlain() {
+    const last = lastRef.current;
+    if (!last?.text) return;
+    setError(null);
+    setMode("working");
+    const form = new FormData();
+    form.set("text", last.text);
+    form.set("plain", "1");
+    form.set("tz", tz());
+    const res = await api<ProcessReply>("/api/process", { method: "POST", body: form }).catch(() => null);
+    if (res?.ok && res.data?.draft_id) {
+      router.push(`/draft/${res.data.draft_id}`);
+      return;
+    }
+    setMode("idle");
+    setError(res?.data?.error ?? "Could not save your reminder. Please try again.");
   }
 
   async function startVoice() {
     setError(null);
+    setFailure(null);
     try {
       recRef.current = await startRecording();
     } catch {
@@ -105,20 +181,34 @@ export default function CreatePage() {
       </div>
 
       <div className="card stack">
-        {mode === "recording" ? (
+        {micOk && (
           <div className="rec">
-            <div className="rec-live" role="status" aria-live="polite">
-              <span className="rec-dot" aria-hidden="true" />
-              <span className="mono">Recording {clock(seconds)}</span>
-              <span className="muted small">max {clock(MAX_RECORD_SECONDS)}</span>
-            </div>
-            <div className="row">
-              <button className="primary" style={{ flex: 1 }} onClick={finishVoice}>Done, make a task</button>
-              <button className="text" onClick={cancelVoice}>Cancel</button>
-            </div>
+            {mode === "recording" ? (
+              <>
+                <div className="rec-live" role="status" aria-live="polite">
+                  <span className="rec-dot" aria-hidden="true" />
+                  <span className="mono">Recording {clock(seconds)}</span>
+                  <span className="muted small">max {clock(MAX_RECORD_SECONDS)}</span>
+                </div>
+                <div className="row">
+                  <button className="primary" style={{ flex: 1 }} onClick={finishVoice}>Done, make a task</button>
+                  <button className="text" onClick={cancelVoice}>Cancel</button>
+                </div>
+              </>
+            ) : (
+              <button className="primary block" disabled={busy} onClick={startVoice}>
+                🎤 {busy ? "Reading…" : "Record a voice note"}
+              </button>
+            )}
+            <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
+              Speak in English, Hindi or Hinglish. Mention the date and time if you have them.
+            </p>
           </div>
-        ) : (
+        )}
+
+        {mode !== "recording" && (
           <>
+            {micOk && <p className="muted small" style={{ textAlign: "center" }}>or type or paste a message</p>}
             <label className="field">
               <span>Message</span>
               <textarea
@@ -127,22 +217,14 @@ export default function CreatePage() {
                 placeholder="For example: Pay the electricity bill tomorrow at 5 pm"
               />
             </label>
-
-            <button className="primary block" disabled={busy} onClick={() => submit(null)}>
+            <button className={micOk ? "block" : "primary block"} disabled={busy} onClick={() => submit(null)}>
               {busy ? <span className="spinner" /> : null} {busy ? "Reading…" : "Make a task"}
             </button>
-
-            {micOk && (
-              <div>
-                <button className="block" disabled={busy} onClick={startVoice}>
-                  🎤 Record a voice note
-                </button>
-                <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
-                  Speak in English, Hindi or Hinglish. Mention the date and time if you have them.
-                </p>
-              </div>
+            {busy && slow && (
+              <p className="muted small" style={{ textAlign: "center", margin: 0 }} role="status">
+                Still reading. This can take up to 20 seconds.
+              </p>
             )}
-
             <button className="block upload-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
               <span aria-hidden="true">⬆</span> Upload a saved voice note
             </button>
@@ -159,11 +241,32 @@ export default function CreatePage() {
             />
           </>
         )}
+
+        {failure && mode !== "recording" && (
+          <div className="banner error" role="alert">
+            <b>{failure.message}</b>
+            <div className="stack" style={{ marginTop: 10 }}>
+              <button className="primary block" disabled={busy} onClick={run}>
+                Try again
+              </button>
+              {failure.canPlain && (
+                <button className="block" disabled={busy} onClick={savePlain}>
+                  Save as plain reminder
+                </button>
+              )}
+            </div>
+            {failure.canPlain && (
+              <p className="small" style={{ margin: "8px 0 0" }}>
+                A plain reminder keeps your words as they are. You pick the date next.
+              </p>
+            )}
+          </div>
+        )}
         {error && <p className="small" style={{ color: "var(--danger)" }}>{error}</p>}
       </div>
 
       <p className="muted small" style={{ textAlign: "center" }}>
-        On Android you can also share a voice note straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
+        On Android you can also share a text or voice note straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
       </p>
     </>
   );
