@@ -1,5 +1,5 @@
 import { db, type Device } from "./db.ts";
-import { buildReminders, type ReminderChoice } from "./reminders.ts";
+import { buildReminders, customReminderProblem, type ReminderChoice } from "./reminders.ts";
 import { isValidDateStr, isValidTimeStr, zonedToUtc } from "./time.ts";
 
 /** A reminder the user picked by hand: a local date and time on their phone. */
@@ -70,6 +70,8 @@ export async function rebuildReminders(
     if (!isValidDateStr(d) || !isValidTimeStr(tm)) continue;
     const at = zonedToUtc(d, tm, device.tz);
     if (at.getTime() <= now + 30 * 1000) continue;
+    // Never remind after the task is due.
+    if (customReminderProblem({ date: d, time: tm, tz: device.tz, due_date, due_time }) !== "ok") continue;
     if (times.some((t) => Math.abs(t.getTime() - at.getTime()) < 60 * 1000)) continue;
     times.push(at);
   }
