@@ -4,7 +4,17 @@ import { hindiDate, hindiTime } from "./hindi.ts";
 
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024; // Vercel serverless request bodies are limited to about 4.5 MB.
 
-export class UserFacingError extends Error {}
+/** An error whose message is safe to show. `code` tells the screen whether a retry makes sense. */
+export class UserFacingError extends Error {
+  code: "busy" | "timeout" | "other";
+  constructor(message: string, code: "busy" | "timeout" | "other" = "other") {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** Longest we wait for the AI in total. The app gives up a little later (20 seconds) and offers a plain reminder. */
+const AI_DEADLINE_MS = 17000;
 
 const SCHEMA = {
   type: "OBJECT",
@@ -128,24 +138,45 @@ export async function processMessage(input: {
   });
 
   // Try the main model twice, then a fallback model, when Gemini is busy (429/500/503).
-  const fallback = process.env.GEMINI_FALLBACK_MODEL?.trim() || "";
-  const attempts = [model, model, ...(fallback && fallback !== model ? [fallback] : [])];
+  const fallback = process.env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-2.5-flash";
+  const attempts = [model, model, ...(fallback !== model ? [fallback] : [])];
   let res: Response | null = null;
+  let timedOut = false;
+  const startedAt = Date.now();
   for (let i = 0; i < attempts.length; i++) {
-    res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${attempts[i]}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: payload,
-      }
-    );
+    const left = AI_DEADLINE_MS - (Date.now() - startedAt);
+    if (left < 1500) {
+      timedOut = true;
+      break;
+    }
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${attempts[i]}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: payload,
+          // Each try gets whatever is left of the deadline, so a slow answer cannot hang for a minute.
+          signal: AbortSignal.timeout(left),
+        }
+      );
+    } catch (e) {
+      // Timed out or the network dropped: move on to the next model while there is time left.
+      console.error("Gemini request failed", attempts[i], (e as Error).name);
+      res = null;
+      timedOut = true;
+      continue;
+    }
+    timedOut = false;
     const busy = res.status === 429 || res.status === 500 || res.status === 503;
     if (!busy) break;
     console.error("Gemini busy", attempts[i], res.status);
     if (i < attempts.length - 1) await new Promise((r) => setTimeout(r, 800));
   }
-  if (!res) throw new UserFacingError("The AI service is unavailable. Please try again.");
+  if (!res) {
+    if (timedOut) throw new UserFacingError("The AI is taking longer than usual.", "timeout");
+    throw new UserFacingError("The AI service is unavailable. Please try again.", "busy");
+  }
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
@@ -156,8 +187,8 @@ export async function processMessage(input: {
     } catch {
       detail = body;
     }
-    if (res.status === 429 || res.status === 503) {
-      throw new UserFacingError("The AI service is busy. Please try again in a minute.");
+    if (res.status === 429 || res.status === 500 || res.status === 503) {
+      throw new UserFacingError("The AI service is busy right now.", "busy");
     }
     throw new UserFacingError(`The AI service returned an error (${res.status}): ${detail.slice(0, 200)}`);
   }
@@ -171,10 +202,10 @@ export async function processMessage(input: {
     raw = JSON.parse(text);
   } catch {
     console.error("Gemini returned non-JSON", text.slice(0, 300));
-    throw new UserFacingError("Could not read the AI response. Please try again.");
+    throw new UserFacingError("Could not read the AI response.", "busy");
   }
 
-   const today = todayInTz(input.tz, now);
+  const today = todayInTz(input.tz, now);
   const parsed = normalizeParsed(raw, today);
   if (!input.audio && !parsed.transcript) parsed.transcript = "";
 
