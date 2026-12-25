@@ -58,10 +58,29 @@ export function cleanItems(v: unknown): string[] {
  * Requirement F8: when a named weekday and a numeric date disagree (for example "Friday, 12 Dec" when
  * 12 Dec is a Saturday) ask the user instead of guessing. Also flags dates that have already passed.
  */
-export function normalizeParsed(raw: unknown, today: string): ParsedMessage {
+const WEEKDAY_WORDS: string[][] = [
+  ["sunday", "sun", "ravivar", "itwar", "रविवार", "इतवार"],
+  ["monday", "mon", "somvar", "सोमवार"],
+  ["tuesday", "tue", "tues", "mangalvar", "मंगलवार"],
+  ["wednesday", "wed", "budhvar", "बुधवार"],
+  ["thursday", "thu", "thur", "thurs", "guruvar", "veervar", "गुरुवार", "बृहस्पतिवार", "वीरवार"],
+  ["friday", "fri", "shukravar", "शुक्रवार"],
+  ["saturday", "sat", "shanivar", "शनिवार"],
+];
+
+/** True when the message text really names that weekday. Stops the AI inventing a weekday (e.g. today's). */
+export function mentionsWeekday(text: string, wd: number): boolean {
+  const t = text.toLowerCase();
+  return WEEKDAY_WORDS[wd].some((w) =>
+    /^[a-z]+$/.test(w) ? new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(t) : t.includes(w)
+  );
+}
+
+export function normalizeParsed(raw: unknown, today: string, sourceText?: string): ParsedMessage {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   // The model decides first whether this is a task at all; information-only messages carry no tasks.
   const rawTasks = r.is_task === false ? [] : Array.isArray(r.tasks) ? r.tasks : [];
+
   const tasks: ParsedTask[] = [];
   for (const t of rawTasks.slice(0, 12)) {
     if (!t || typeof t !== "object") continue;
@@ -73,7 +92,10 @@ export function normalizeParsed(raw: unknown, today: string): ParsedMessage {
     const due_time = isValidTimeStr(o.due_time) ? o.due_time : null;
     let check: TaskCheck | null = null;
 
-    const statedWd = weekdayIndexFromName(typeof o.stated_weekday === "string" ? o.stated_weekday : null);
+    let statedWd = weekdayIndexFromName(typeof o.stated_weekday === "string" ? o.stated_weekday : null);
+    // Only trust a stated weekday if the message text really contains it.
+    const srcText = (sourceText ?? "") || str(r.transcript, 8000);
+    if (statedWd !== null && srcText && !mentionsWeekday(srcText, statedWd)) statedWd = null;
     if (due_date && statedWd !== null && weekdayOf(due_date) !== statedWd) {
       const alt = nearestWeekday(due_date, statedWd);
       check = {
