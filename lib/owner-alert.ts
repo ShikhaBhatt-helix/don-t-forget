@@ -36,10 +36,12 @@ export async function alertOwnerOfFeedback(f: FeedbackInfo, fromDeviceId?: strin
 
   tasks.push(
     (async () => {
-      for (const id of await ownerDeviceIds(phone)) {
-        // The owner's own test feedback does not need an alert.
-        if (id === fromDeviceId) continue;
+      const ids = await ownerDeviceIds(phone);
+      if (ids.length === 0) console.error("owner alert: no owner device found. Set OWNER_PHONE (linked on WhatsApp) or OWNER_DEVICE_ID");
+      for (const id of ids) {
+        // Sent even when the owner is the one testing, so the setup can be checked.
         await sendToDevice(id, { title: "New feedback", body: body.slice(0, 160), url: "/" });
+        console.log("owner alert: push sent to", id, id === fromDeviceId ? "(own test)" : "");
       }
     })()
   );
