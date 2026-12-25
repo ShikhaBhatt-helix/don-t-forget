@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getDevice } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { alertOwnerOfFeedback } from "@/lib/owner-alert";
 
 export const runtime = "nodejs";
 
@@ -33,5 +34,16 @@ export async function POST(req: Request) {
 
   const { error } = await db().from("feedback").insert({ device_id: auth.device.id, kind: b.kind, rating, tags, comment, excerpt });
   if (error) throw error;
+
+  // Message the owner after the response is sent, so the person is never kept waiting and a failure stays hidden.
+  const deviceId = auth.device.id as string;
+  after(async () => {
+    try {
+      await alertOwnerOfFeedback({ kind: b.kind as string, rating, tags, comment, excerpt }, deviceId);
+    } catch (e) {
+      console.error("owner alert failed", e);
+    }
+  });
+
   return NextResponse.json({ ok: true });
 }
