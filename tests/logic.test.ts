@@ -127,3 +127,23 @@ test("sub-items are cleaned: trimmed, unique, capped, and kept on the task", () 
   assert.deepEqual(out.tasks[0].items, ["aata", "dal"]);
   assert.deepEqual(out.tasks[1].items, []);
 });
+
+test("information-only messages (is_task false) carry no tasks even if the model returned some", () => {
+  const out = normalizeParsed(
+    { is_task: false, summary: "Water supply is back", tasks: [{ title: "Water supply", due_date: "2026-12-10" }] },
+    "2026-12-05"
+  );
+  assert.equal(out.tasks.length, 0);
+  assert.equal(out.is_actionable, false);
+  assert.equal(normalizeParsed({ is_task: true, tasks: [{ title: "Pay bill" }] }, "2026-12-05").tasks.length, 1);
+});
+
+test("a weekday the message never mentions is ignored (pay electricity tom)", () => {
+  const out = normalizeParsed(
+    { summary: "x", tasks: [{ title: "Pay electricity", due_date: "2026-12-26", due_time: "08:00", stated_weekday: "Friday" }] },
+    "2026-12-25",
+    "pay electricity tom at 8 am"
+  );
+  assert.equal(out.tasks[0].due_date, "2026-12-26");
+  assert.equal(out.tasks[0].check, null);
+});
