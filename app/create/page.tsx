@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { canRecord, MAX_RECORD_SECONDS, startRecording, type Recording } from "@/lib/recorder";
@@ -173,6 +173,8 @@ export default function CreatePage() {
   }
 
   const busy = mode === "working";
+  // While one option is being read, the other two are greyed out.
+  const dim = (section: Via): CSSProperties => (busy && via !== section ? { opacity: 0.45 } : {});
 
   return (
     <>
@@ -184,12 +186,13 @@ export default function CreatePage() {
 
       <div className="card stack">
         {mode !== "recording" && (
-          <>
+          <div className="stack" style={dim("text")}>
             <h2 style={{ margin: 0 }}>1. Make a task</h2>
             <label className="field">
               <span>Message</span>
               <textarea
                 value={text}
+                disabled={busy}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Type or paste a message in English or Hindi. For example: Pay the electricity bill tomorrow at 5 pm"
               />
@@ -202,11 +205,11 @@ export default function CreatePage() {
                 Still reading. This can take up to 20 seconds.
               </p>
             )}
-          </>
+          </div>
         )}
 
         {micOk && (
-          <div className="rec">
+          <div className="rec" style={dim("voice")}>
             {mode === "recording" ? (
               <>
                 <div className="rec-live" role="status" aria-live="polite">
@@ -231,7 +234,7 @@ export default function CreatePage() {
         )}
 
         {mode !== "recording" && (
-          <>
+          <div className="stack" style={dim("upload")}>
             <h2 style={{ margin: 0 }}>{micOk ? "3. " : "2. "}Upload a voice note</h2>
             <button className="block upload-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
               <span aria-hidden="true">⬆</span> {busy && via === "upload" ? "Reading…" : "Upload a voice note"}
@@ -247,7 +250,7 @@ export default function CreatePage() {
                 if (f) submit(f, "upload");
               }}
             />
-          </>
+          </div>
         )}
 
         {failure && mode !== "recording" && (
