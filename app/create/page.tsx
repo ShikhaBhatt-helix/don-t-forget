@@ -186,18 +186,17 @@ export default function CreatePage() {
 
       <div className="card stack">
         {mode !== "recording" && (
-          <div className="stack" style={dim("text")}>
+          <div className="stack">
             <h2 style={{ margin: 0 }}>1. Make a task</h2>
             <label className="field">
               <span>Message</span>
               <textarea
                 value={text}
-                disabled={busy}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Type or paste a message in English or Hindi. For example: Pay the electricity bill tomorrow at 5 pm"
               />
             </label>
-            <button className="primary block" disabled={busy} onClick={() => submit(null)}>
+            <button className="primary block" style={dim("text")} disabled={busy} onClick={() => submit(null)}>
               {busy && via === "text" ? <span className="spinner" /> : null} {busy && via === "text" ? "Reading…" : "Make a task"}
             </button>
             {busy && slow && (
@@ -209,7 +208,7 @@ export default function CreatePage() {
         )}
 
         {micOk && (
-          <div className="rec" style={dim("voice")}>
+          <div className="rec">
             {mode === "recording" ? (
               <>
                 <div className="rec-live" role="status" aria-live="polite">
@@ -225,7 +224,7 @@ export default function CreatePage() {
             ) : (
               <>
                 <h2 style={{ margin: "0 0 8px" }}>2. Record a voice note</h2>
-                <button className="block" disabled={busy} onClick={startVoice}>
+                <button className="block" style={dim("voice")} disabled={busy} onClick={startVoice}>
                   🎤 {busy && via === "voice" ? "Reading…" : "Record a voice note"}
                 </button>
               </>
@@ -234,9 +233,9 @@ export default function CreatePage() {
         )}
 
         {mode !== "recording" && (
-          <div className="stack" style={dim("upload")}>
+          <div className="stack">
             <h2 style={{ margin: 0 }}>{micOk ? "3. " : "2. "}Upload a voice note</h2>
-            <button className="block upload-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
+            <button className="block upload-btn" style={dim("upload")} disabled={busy} onClick={() => fileRef.current?.click()}>
               <span aria-hidden="true">⬆</span> {busy && via === "upload" ? "Reading…" : "Upload a voice note"}
             </button>
             <input
