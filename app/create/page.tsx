@@ -6,6 +6,7 @@ import { api } from "@/lib/client";
 import { canRecord, MAX_RECORD_SECONDS, startRecording, type Recording } from "@/lib/recorder";
 
 type Mode = "idle" | "recording" | "working";
+type Via = "text" | "voice" | "upload";
 type Failure = { message: string; canPlain: boolean };
 type ProcessReply = { draft_id?: string; limit?: boolean; error?: string; code?: "busy" | "timeout" | "other" };
 
@@ -27,12 +28,13 @@ export default function CreatePage() {
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [slow, setSlow] = useState(false);
+  const [via, setVia] = useState<Via>("text");
   const fileRef = useRef<HTMLInputElement>(null);
   const recRef = useRef<Recording | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedRef = useRef(0);
   // The last thing we tried to read, so "Try again" sends the same message or voice note.
-  const lastRef = useRef<{ text: string; file: File | null } | null>(null);
+  const lastRef = useRef<{ text: string; file: File | null; via: Via } | null>(null);
 
   useEffect(() => {
     setMicOk(canRecord());
@@ -46,14 +48,14 @@ export default function CreatePage() {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
 
-  async function submit(file?: File | null) {
+  async function submit(file?: File | null, from: Via = "text") {
     setError(null);
     setFailure(null);
     if (!file && !text.trim()) {
       setError("Type or paste a message, or record a voice note first.");
       return;
     }
-    lastRef.current = { text: text.trim(), file: file ?? null };
+    lastRef.current = { text: text.trim(), file: file ?? null, via: file ? from : "text" };
     await run();
   }
 
@@ -63,6 +65,7 @@ export default function CreatePage() {
     if (!last) return;
     setError(null);
     setFailure(null);
+    setVia(last.via);
     setMode("working");
     setSlow(false);
 
@@ -158,7 +161,7 @@ export default function CreatePage() {
       setError("That recording was too short. Hold on a little longer and try again.");
       return;
     }
-    await submit(file);
+    await submit(file, "voice");
   }
 
   function cancelVoice() {
@@ -192,7 +195,7 @@ export default function CreatePage() {
               />
             </label>
             <button className="primary block" disabled={busy} onClick={() => submit(null)}>
-              {busy ? <span className="spinner" /> : null} {busy ? "Reading…" : "Make a task"}
+              {busy && via === "text" ? <span className="spinner" /> : null} {busy && via === "text" ? "Reading…" : "Make a task"}
             </button>
             {busy && slow && (
               <p className="muted small" style={{ textAlign: "center", margin: 0 }} role="status">
@@ -220,7 +223,7 @@ export default function CreatePage() {
               <>
                 <h2 style={{ margin: "0 0 8px" }}>2. Record a voice note</h2>
                 <button className="block" disabled={busy} onClick={startVoice}>
-                  🎤 Record a voice note
+                  🎤 {busy && via === "voice" ? "Reading…" : "Record a voice note"}
                 </button>
               </>
             )}
@@ -231,7 +234,7 @@ export default function CreatePage() {
           <>
             <h2 style={{ margin: 0 }}>{micOk ? "3. " : "2. "}Upload a voice note</h2>
             <button className="block upload-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
-              <span aria-hidden="true">⬆</span> Upload a voice note
+              <span aria-hidden="true">⬆</span> {busy && via === "upload" ? "Reading…" : "Upload a voice note"}
             </button>
             <input
               ref={fileRef}
@@ -241,7 +244,7 @@ export default function CreatePage() {
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
-                if (f) submit(f);
+                if (f) submit(f, "upload");
               }}
             />
           </>
@@ -271,7 +274,7 @@ export default function CreatePage() {
       </div>
 
       <p className="muted small" style={{ textAlign: "center" }}>
-        On Android you can also share a text straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
+        On Android you can install the app. Then you can share a text message directly to the app by clicking Share → Forward → selecting {"Don't Forget"}.
       </p>
     </>
   );
