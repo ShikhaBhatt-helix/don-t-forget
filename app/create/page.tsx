@@ -220,7 +220,7 @@ export default function CreatePage() {
               <>
                 <h2 style={{ margin: "0 0 8px" }}>2. Record a voice note</h2>
                 <button className="block" disabled={busy} onClick={startVoice}>
-                  🎤 {busy ? "Reading…" : "Record a voice note"}
+                  🎤 Record a voice note
                 </button>
               </>
             )}
