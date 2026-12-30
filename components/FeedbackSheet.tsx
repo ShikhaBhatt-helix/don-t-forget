@@ -44,14 +44,14 @@ const COPY: Record<FeedbackKind, { icon: string; title: string; ask: string; tag
     icon: "🗑️",
     title: "Discarded.",
     ask: "Why are you discarding it?",
-    tags: ["Not a task", "Wrong title", "Wrong date", "Changed my mind", "Other"],
+    tags: ["Not a task", "Wrong date", "Wrong time", "Incorrect message extraction", "Other"],
     placeholder: "Tell us more (optional)",
   },
   discarded_info: {
     icon: "🗑️",
     title: "Discarded.",
     ask: "Why are you discarding it?",
-    tags: ["Not a task", "It was a task", "Not useful", "Spam or an ad", "Other"],
+    tags: ["Not a task", "Wrong date", "Wrong time", "Incorrect message extraction", "Other"],
     placeholder: "Tell us more (optional)",
   },
 };
