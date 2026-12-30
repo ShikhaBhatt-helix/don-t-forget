@@ -175,7 +175,6 @@ export default function CreatePage() {
     <>
       <div className="topbar">
         <div>
-          <div className="eyebrow">{"Don't Forget"}</div>
           <h1>Create</h1>
         </div>
       </div>
