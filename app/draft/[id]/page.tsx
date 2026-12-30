@@ -70,6 +70,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   const [error, setError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<EditTask[]>([]);
   const [busy, setBusy] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [askReminder, setAskReminder] = useState(false);
   const [editingDue, setEditingDue] = useState<number | null>(null);
   const [editingTime, setEditingTime] = useState<number | null>(null);
@@ -201,7 +202,10 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   async function discard() {
     if (!confirm("Discard this message?")) return;
     const asTask = isTask || askReminder;
-    if (await post({ action: "discard" })) afterAction(asTask ? "discarded_task" : "discarded_info");
+    setDiscarding(true);
+    const ok = await post({ action: "discard" });
+    setDiscarding(false);
+    if (ok) afterAction(asTask ? "discarded_task" : "discarded_info");
   }
 
   function startReminder() {
@@ -279,7 +283,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
           </div>
           <div className="stack">
             <button className="primary block" disabled={busy} onClick={startReminder}>Add it as a task</button>
-            <button className="text danger block" disabled={busy} onClick={discard}>Discard</button>
+            <button className="text danger block" disabled={busy} onClick={discard}>{discarding ? "Discarding…" : "Discard"}</button>
           </div>
         </div>
       )}
@@ -468,7 +472,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
               disabled={busy || missingDate || tasks.every((t) => !t.title.trim())}
               onClick={onSave}
             >
-              {busy ? "Saving…" : tasks.length === 1 ? "Save as task" : `Save ${tasks.length} tasks`}
+              {busy ? (discarding ? "Discarding…" : "Saving…") : tasks.length === 1 ? "Save as task" : `Save ${tasks.length} tasks`}
             </button>
           </div>
         </div>
