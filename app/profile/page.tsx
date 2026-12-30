@@ -50,7 +50,6 @@ export default function ProfilePage() {
     <>
       <div className="topbar">
         <div>
-          <div className="eyebrow">{"Don't Forget"}</div>
           <h1>Profile</h1>
         </div>
       </div>
