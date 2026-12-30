@@ -27,7 +27,7 @@ export default function WelcomePage() {
         <div className="logo" aria-hidden="true">⏰</div>
         <h1>{"Don't Forget"}</h1>
         <p className="muted" style={{ fontSize: "1rem", marginTop: 8 }}>
-          Turn messages and voice notes in English, हिन्दी or Hinglish into tasks with due dates and reminders.
+          Turn messages and voice notes in English or Hindi into tasks with due dates and reminders.
         </p>
 
         <div className="card" style={{ marginTop: 22 }}>
@@ -42,14 +42,14 @@ export default function WelcomePage() {
             <span className="dot" aria-hidden="true">↗</span>
             <span>
               <b>Forward from WhatsApp</b>
-              <span className="muted">Link WhatsApp once, then forward any text message to our number. Voice notes: record them in the app. Works on iPhone and Android. On Android you can also share straight from WhatsApp into the app.</span>
+              <span className="muted">Link WhatsApp once, then forward any text message to our number. Voice notes: record them in the app. On Android, install the app and you can also use Share in WhatsApp to send a message straight into it.</span>
             </span>
           </div>
           <div className="feature">
             <span className="dot" aria-hidden="true">🔔</span>
             <span>
               <b>Reminders on your schedule</b>
-              <span className="muted">Pick when to be nudged. On iPhone, add the app to your Home Screen first (iOS 16.4 or later).</span>
+              <span className="muted">Pick when to be nudged.</span>
             </span>
           </div>
         </div>
