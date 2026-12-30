@@ -246,8 +246,6 @@ function Home() {
           <div className="empty-icon">✓</div>
           <h2>Add your first task</h2>
           <p>Tap <b>Create</b> to type or paste a message, record a voice note, or upload one.</p>
-          <p>On Android, install the app and you can also use Share in WhatsApp to send a message straight into it.</p>
-          <p className="small" style={{ marginTop: 14 }}>No sign-up needed.</p>
         </div>
       )}
 
