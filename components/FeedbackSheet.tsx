@@ -71,7 +71,7 @@ export default function FeedbackSheet(props: { kind: FeedbackKind; excerpt?: str
     // Feedback is best effort: never block the user if it fails.
     await api("/api/feedback", sendJson("POST", { kind, rating, tags, comment, excerpt: excerpt?.slice(0, 300) })).catch(() => null);
     setBusy(false);
-    // Success feedback is asked until it has been sent once; skipping does not count.
+    // Success feedback is asked until it has been sent once.
     if (kind === "saved") markSuccessFeedbackSent();
     onDone();
   }
@@ -118,9 +118,6 @@ export default function FeedbackSheet(props: { kind: FeedbackKind; excerpt?: str
         <div className="stack" style={{ marginTop: 14 }}>
           <button className="primary block" disabled={!canSend || busy} onClick={send}>
             {busy ? "Sending…" : "Send feedback"}
-          </button>
-          <button className="text block" disabled={busy} onClick={onDone}>
-            Skip
           </button>
         </div>
       </div>
