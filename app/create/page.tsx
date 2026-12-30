@@ -183,8 +183,9 @@ export default function CreatePage() {
       <div className="card stack">
         {mode !== "recording" && (
           <>
+            <h2 style={{ margin: 0 }}>1. Make a task</h2>
             <label className="field">
-              <span>1. Make a task</span>
+              <span>Message</span>
               <textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -218,12 +219,10 @@ export default function CreatePage() {
               </>
             ) : (
               <>
+                <h2 style={{ margin: "0 0 8px" }}>2. Record a voice note</h2>
                 <button className="block" disabled={busy} onClick={startVoice}>
-                  🎤 {busy ? "Reading…" : "2. Record a voice note"}
+                  🎤 {busy ? "Reading…" : "Record a voice note"}
                 </button>
-                <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
-                  Speak in English or Hindi. Mention the date and time if you have them.
-                </p>
               </>
             )}
           </div>
@@ -231,8 +230,9 @@ export default function CreatePage() {
 
         {mode !== "recording" && (
           <>
+            <h2 style={{ margin: 0 }}>{micOk ? "3. " : "2. "}Upload a voice note</h2>
             <button className="block upload-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
-              <span aria-hidden="true">⬆</span> {micOk ? "3. " : "2. "}Upload a voice note
+              <span aria-hidden="true">⬆</span> Upload a voice note
             </button>
             <input
               ref={fileRef}
