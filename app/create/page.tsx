@@ -181,6 +181,27 @@ export default function CreatePage() {
       </div>
 
       <div className="card stack">
+        {mode !== "recording" && (
+          <>
+            <label className="field">
+              <span>1. Make a task</span>
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Type or paste a message in English or Hindi. For example: Pay the electricity bill tomorrow at 5 pm"
+              />
+            </label>
+            <button className="primary block" disabled={busy} onClick={() => submit(null)}>
+              {busy ? <span className="spinner" /> : null} {busy ? "Reading…" : "Make a task"}
+            </button>
+            {busy && slow && (
+              <p className="muted small" style={{ textAlign: "center", margin: 0 }} role="status">
+                Still reading. This can take up to 20 seconds.
+              </p>
+            )}
+          </>
+        )}
+
         {micOk && (
           <div className="rec">
             {mode === "recording" ? (
@@ -196,37 +217,22 @@ export default function CreatePage() {
                 </div>
               </>
             ) : (
-              <button className="primary block" disabled={busy} onClick={startVoice}>
-                🎤 {busy ? "Reading…" : "Record a voice note"}
-              </button>
+              <>
+                <button className="block" disabled={busy} onClick={startVoice}>
+                  🎤 {busy ? "Reading…" : "2. Record a voice note"}
+                </button>
+                <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
+                  Speak in English or Hindi. Mention the date and time if you have them.
+                </p>
+              </>
             )}
-            <p className="muted small" style={{ textAlign: "center", margin: "8px 0 0" }}>
-              Speak in English, Hindi or Hinglish. Mention the date and time if you have them.
-            </p>
           </div>
         )}
 
         {mode !== "recording" && (
           <>
-            {micOk && <p className="muted small" style={{ textAlign: "center" }}>or type or paste a message</p>}
-            <label className="field">
-              <span>Message</span>
-              <textarea
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder="For example: Pay the electricity bill tomorrow at 5 pm"
-              />
-            </label>
-            <button className={micOk ? "block" : "primary block"} disabled={busy} onClick={() => submit(null)}>
-              {busy ? <span className="spinner" /> : null} {busy ? "Reading…" : "Make a task"}
-            </button>
-            {busy && slow && (
-              <p className="muted small" style={{ textAlign: "center", margin: 0 }} role="status">
-                Still reading. This can take up to 20 seconds.
-              </p>
-            )}
             <button className="block upload-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
-              <span aria-hidden="true">⬆</span> Upload a saved voice note
+              <span aria-hidden="true">⬆</span> {micOk ? "3. " : "2. "}Upload a voice note
             </button>
             <input
               ref={fileRef}
@@ -266,7 +272,7 @@ export default function CreatePage() {
       </div>
 
       <p className="muted small" style={{ textAlign: "center" }}>
-        On Android you can also share a text or voice note straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
+        On Android you can also share a text straight from WhatsApp: hold a message, tap Forward or Share, and choose {"Don't Forget"}.
       </p>
     </>
   );
