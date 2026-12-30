@@ -245,8 +245,8 @@ function Home() {
         <div className="empty">
           <div className="empty-icon">✓</div>
           <h2>Add your first task</h2>
-          <p>Tap <b>Create</b> to type or paste a message, or record a voice note.</p>
-          <p>On Android you can also share a text or voice note from WhatsApp: press and hold it, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.</p>
+          <p>Tap <b>Create</b> to type or paste a message, record a voice note, or upload one.</p>
+          <p>On Android, install the app and you can also use Share in WhatsApp to send a message straight into it.</p>
           <p className="small" style={{ marginTop: 14 }}>No sign-up needed.</p>
         </div>
       )}
